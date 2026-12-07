@@ -24,6 +24,7 @@ pub use error::{
 pub use framing::{
     LineEnding, RawFrame, read_bounded_ndjson_frame, write_ndjson_frame, write_raw_frame,
 };
+pub use http::{HttpProxy, HttpProxyConfig, RunningHttpProxy};
 pub use inspector::{InspectOutcome, McpInspector, ProxyConfig};
 pub use pinning::{
     PIN_STORE_SCHEMA_VERSION, PinCheckOutcome, ToolFingerprint, ToolPinMismatch, ToolPinStore,
@@ -33,3 +34,4 @@ pub use protocol::{
     JsonRpcId, MAX_BATCH_SIZE, MessageKind, check_json_depth, check_raw_json_depth,
     classify_message, extract_raw_id, parse_json_bounded, synthesize_error_response,
 };
+pub use stdio::{StdioProxy, StdioProxyStats};
