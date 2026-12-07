@@ -21,7 +21,7 @@ impl PolicyLoader {
     /// Rejects malformed TOML, missing required fields (`version`, `[defaults]`,
     /// `defaults.mcp_action`, `defaults.shell_action`, rule `id`/`action`), invalid enum variants,
     /// and any unknown key at top-level or nested tables.
-    /// Returns `PolicyConfig` rather than `Self`, matching the `PHASE1_PLAN` API contract.
+    /// Returns `PolicyConfig` rather than `Self`, matching the `agentwall-policy` loader API contract.
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(toml_str: &str) -> Result<PolicyConfig, PolicyError> {
         let config: PolicyConfig = toml::from_str(toml_str)?;

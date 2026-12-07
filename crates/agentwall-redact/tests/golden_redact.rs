@@ -1,4 +1,4 @@
-//! Deterministic golden tests for `agentwall-redact` (`PHASE1_PLAN.md` §4.2).
+//! Deterministic golden tests for `agentwall-redact` (`ADR-0001`, `INV-04`).
 //!
 //! All synthetic secret inputs are assembled at runtime via string concatenation so
 //! no literal token in the repository ever triggers secret-scanning push protection.

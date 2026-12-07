@@ -1,4 +1,4 @@
-//! Adversarial `ReDoS` and pathological linear-scaling regression suite (`PHASE1_PLAN.md` §4.3, `INV-03`).
+//! Adversarial `ReDoS` and pathological linear-scaling regression suite (`ADR-0001`, `INV-03`).
 //!
 //! Verifies that neither `Redactor` nor `InjectionAnalyzer` exhibits catastrophic
 //! backtracking across classic `ReDoS` triggers, repeated near-miss token prefixes,

@@ -17,7 +17,7 @@ AI coding agents (Claude Code, Codex, Cursor, Windsurf, and custom MCP hosts) in
    - Unmatched actions fall back to the configured default policy (`Deny` in engine defaults; never implicit `Allow`).
    - Malformed JSON-RPC frames, oversized payloads, policy evaluation errors, redaction errors, and headless approval timeouts fail closed.
 2. **Zero-ReDoS & Bounded Execution**
-   - Every pattern matcher across `agentwall-policy` and `agentwall-redact` uses finite-automata linear-time engines (`regex` DFA/NFA and `aho-corasick`) with guaranteed $O(m \cdot n)$ worst-case execution—never backtracking PCRE engines.
+   - Every pattern matcher across `agentwall-policy` and `agentwall-redact` uses finite-automata linear-time engines (`regex` DFA/NFA and `aho-corasick`) with guaranteed `O(m * n)` worst-case execution—never backtracking PCRE engines.
    - All network/stdio frame readers, in-flight request tables, regex compilation budgets, and audit queues enforce explicit upper bounds to prevent memory-exhaustion DoS.
 3. **Byte-Exact Transparent Proxying**
    - For unmodified `Allow`ed MCP frames, `agentwall-mcp` forwards the **exact original wire bytes** without JSON re-serialization, preserving whitespace, key order, and numeric formatting.
@@ -41,7 +41,6 @@ AI coding agents (Claude Code, Codex, Cursor, Windsurf, and custom MCP hosts) in
 | [ADR-0001](adr/0001-linear-time-redaction-and-zero-redos.md) | Linear-time redaction, zero-ReDoS guarantees, and prompt-injection heuristics |
 | [ADR-0002](adr/0002-transparent-mcp-framing-and-tty-approval.md) | Byte-exact MCP stdio/HTTP framing, schema pinning, and `/dev/tty` / `CONIN$` approval TUI |
 | [ADR-0003](adr/0003-tamper-evident-hash-chain-audit-and-os-sandbox-boundaries.md) | Hash-chained SQLite WAL audit log, tail-truncation anchors, and cross-platform OS sandbox boundaries |
-| [PHASE1_PLAN.md](PHASE1_PLAN.md) | Phase 1 implementation plan, atomic commit sequence, API checklist, and test/verification gates |
 
 ---
 
@@ -163,7 +162,7 @@ Every redacted span is replaced with a deterministic, correlation-safe token:
 Policies are authored in a single declarative TOML file with top-level `version = 1` and `snake_case` keys/enum values validated under `#[serde(deny_unknown_fields)]`:
 
 - `[defaults]` — Fallback decisions (`mcp_action`, `shell_action`), `headless_ask_fallback`, and `on_policy_error`.
-- `[approval]` — Interactive TTY mode (`tty_mode`: `"auto" | "tty_only" | "headless_deny"`), `timeout_seconds` (timeout $\rightarrow$ `Deny`), `sanitize_terminal_escapes`, `max_preview_bytes`, session remember, and high-risk confirmation.
+- `[approval]` — Interactive TTY mode (`tty_mode`: `"auto" | "tty_only" | "headless_deny"`), `timeout_seconds` (timeout → `Deny`), `sanitize_terminal_escapes`, `max_preview_bytes`, session remember, and high-risk confirmation.
 - `[audit]` — SQLite database path (`db_path`), `hash_chain`, mandatory `redact_before_write`, external `checkpoint_path` / `checkpoint_interval_events` / `hmac_key_env`, and payload bounds.
 - `[mcp]`, `[mcp.http]`, & `[[mcp.rules]]` — Frame size ceiling (`max_frame_bytes`, default 16 MiB), `max_json_depth`, `max_inflight_requests` (default `256`), `passthrough_unmodified_bytes`, `tool_pinning` (`"off" | "warn" | "pin_on_first_use" | "require_pinned"`), `on_tool_pin_mismatch`, `drop_unsolicited_responses`, server allow/deny lists, loopback HTTP/Origin checks, and rules matching `tools/call`, `resources/read`, `prompts/get` with argument/path/URI glob & regex matchers.
 - `[shell]` & `[[shell.rules]]` — Shell AST tokenizer guard (`parse_mode`, `block_shell_smuggling`, `normalize_paths`, `max_command_bytes`) and command/argument/path/pipe-to-shell rules.
@@ -348,7 +347,7 @@ flowchart LR
      ```
 4. **Tamper Detection & Honest Tail-Truncation Mitigation:**
    - Standard chain verification detects **modification**, **middle deletion**, **insertion**, and **reordering** of any record with cryptographic certainty.
-   - Because an attacker with write access to the local SQLite file can delete the last $k$ rows (tail truncation) without breaking the remaining prefix chain, `agentwall` supports writing an external head checkpoint `(seq, entry_hash)` (optionally authenticated via HMAC-SHA256 using an operator-supplied key outside the workspace) and verifying against it via `agentwall audit verify --checkpoint <path>`.
+   - Because an attacker with write access to the local SQLite file can delete the last `k` rows (tail truncation) without breaking the remaining prefix chain, `agentwall` supports writing an external head checkpoint `(seq, entry_hash)` (optionally authenticated via HMAC-SHA256 using an operator-supplied key outside the workspace) and verifying against it via `agentwall audit verify --checkpoint <path>`.
 
 ---
 
@@ -381,7 +380,7 @@ pub struct CapabilitySet {
 | :--- | :--- | :--- | :--- |
 | **MCP Proxy (Stdio + Streamable HTTP/SSE)** | **Full Support** (`Kernel`-independent user-space proxy) | **Full Support** | **Full Support** |
 | **Policy Engine, Zero-ReDoS Redactor, Audit Store** | **Full Support** | **Full Support** | **Full Support** |
-| **Interactive TTY Approval (`ratatui`)** | **Full Support** (`/dev/tty`, ANSI-sanitized; headless $\rightarrow$ fail-closed) | **Full Support** (`/dev/tty`, ANSI-sanitized; headless $\rightarrow$ fail-closed) | **Full Support** (`CONIN$`/`CONOUT$`, ANSI-sanitized; headless $\rightarrow$ fail-closed) |
+| **Interactive TTY Approval (`ratatui`)** | **Full Support** (`/dev/tty`, ANSI-sanitized; headless → fail-closed) | **Full Support** (`/dev/tty`, ANSI-sanitized; headless → fail-closed) | **Full Support** (`CONIN$`/`CONOUT$`, ANSI-sanitized; headless → fail-closed) |
 | **Filesystem Isolation** | **`KernelEnforced`** — `bwrap` (mount namespaces, read-only binds, tmpfs) with Landlock LSM (`landlock` ABI v1+) fallback/layering | **`KernelEnforced`** *(deprecation caveat)* — Generated Seatbelt (`.sb`) profile invoked via `/usr/bin/sandbox-exec` (XNU MACF kernel enforcement). *Explicit caveat: Apple formally deprecated the `sandbox-exec` CLI for third-party apps; functional on current macOS (gated by `acknowledge_apple_deprecation`), but long-term Apple support is not guaranteed.* | **`Unsupported`** — *Explicit disclosure: Windows backend does **NOT** provide kernel MAC filesystem isolation comparable to Linux Landlock/`bwrap`. Rely on Shell AST Guard + MCP firewall + policy rules; do not treat `agentwall run` on Windows as a kernel filesystem jail.* |
 | **Network Isolation** | **`KernelEnforced`** — `bwrap --unshare-net` (isolated network namespace) | **`KernelEnforced`** *(deprecation caveat)* — Seatbelt `(deny network*)` enforced by XNU MACF | **`Unsupported`** — No kernel network namespace isolation in the Phase 4 native Windows backend |
 | **Process-Tree Containment** | **`KernelEnforced`** — PID namespace (`bwrap --unshare-pid --die-with-parent`) / `PR_SET_PDEATHSIG` | **`BestEffortWrapper`** — Dedicated process group (`setpgid`) + `killpg` teardown on exit/timeout | **`KernelEnforced`** — Win32 Job Objects with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` ensuring child trees terminate atomically on parent exit |
@@ -418,7 +417,7 @@ For a representative 4 KiB JSON-RPC 2.0 `tools/call` frame under a 100-rule poli
 ### 6.3 Bounded Memory & DoS Resilience
 
 - **Frame Ceiling:** `max_frame_bytes` (default `16 MiB`, configurable in `[mcp]`) is enforced incrementally while reading bytes from stdio/HTTP *before* allocating a JSON DOM; oversized frames are rejected immediately with a JSON-RPC error or HTTP `413 Payload Too Large`.
-- **Segment Scan Ceiling:** `max_scan_bytes` (default `4 MiB` per scanned string segment in `[redaction]`) fails closed with `RedactError::InputTooLarge` ($\rightarrow$ `Deny` per `INV-01`), never silently truncating or forwarding unscanned tail bytes.
+- **Segment Scan Ceiling:** `max_scan_bytes` (default `4 MiB` per scanned string segment in `[redaction]`) fails closed with `RedactError::InputTooLarge` (→ `Deny` per `INV-01`), never silently truncating or forwarding unscanned tail bytes.
 - **Regex Compilation Limits:** User-supplied regexes in `agentwall.toml` are compiled with bounded `RegexBuilder::size_limit` and `dfa_size_limit` (default `10 MiB`), preventing compile-time memory exhaustion from malicious configs.
 - **Bounded Queues & Maps:**
   - In-flight JSON-RPC correlation table enforces a hard entry cap (`max_inflight_requests`, default `256`) and per-request timeout (`request_timeout_seconds`, default `120 s`).
@@ -441,4 +440,3 @@ For a representative 4 KiB JSON-RPC 2.0 `tools/call` frame under a 100-rule poli
 | Zero-ReDoS redaction & injection heuristics | [ADR-0001](adr/0001-linear-time-redaction-and-zero-redos.md) | `agentwall-redact` |
 | Byte-exact MCP framing, schema pinning & TTY approval | [ADR-0002](adr/0002-transparent-mcp-framing-and-tty-approval.md) | `agentwall-mcp`, `agentwall-cli` |
 | Hash-chained SQLite audit & OS sandbox boundaries | [ADR-0003](adr/0003-tamper-evident-hash-chain-audit-and-os-sandbox-boundaries.md) | `agentwall-core`, `agentwall-sandbox`, `agentwall-cli` |
-| Phase 1 scaffolding, commits, APIs & test gates | [PHASE1_PLAN.md](PHASE1_PLAN.md) | `agentwall-core`, `agentwall-policy`, `agentwall-redact`, `agentwall-cli` |

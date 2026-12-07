@@ -1,4 +1,4 @@
-//! Property-based invariant suite for `agentwall-redact` (`PHASE1_PLAN.md` §4.4).
+//! Property-based invariant suite for `agentwall-redact` (`ADR-0001`, `INV-03`, `INV-04`).
 //!
 //! Verifies:
 //! - `prop_redaction_idempotency` (`INV-04`)

@@ -40,6 +40,6 @@ Initial open-source release of `agentwall` — a local-first, zero-cloud Rust se
 
 #### Verification, Benchmarks, Fuzzing & Release Infrastructure
 - **277 automated tests** across all 6 crates (`cargo test --workspace --all-targets` + doctests), including golden policy/redactor fixtures, 13 `proptest` invariant tests across 3 suites, an adversarial ReDoS linear-scaling regression suite, SQLite raw-disk secret-free & tamper-detection E2E tests, TUI escape-sanitizer & `TestBackend` render tests, and cross-platform OS sandbox tests.
-- **Criterion hot-path benchmarks** (`agentwall-policy`, `agentwall-redact`, `agentwall-mcp`) verifying `70.086 µs` (`0.070 ms`) end-to-end 4 KiB `ALLOW` roundtrip under 100+ compiled rules and all 14 detectors (>14× under the `< 1 ms` budget) and linear $O(n)$ redaction throughput at `~330 MiB/s`.
+- **Criterion hot-path benchmarks** (`agentwall-policy`, `agentwall-redact`, `agentwall-mcp`) verifying `70.086 µs` (`0.070 ms`) end-to-end 4 KiB `ALLOW` roundtrip under 100+ compiled rules and all 14 detectors (>14× under the `< 1 ms` budget) and linear `O(n)` redaction throughput at `~330 MiB/s`.
 - **4 standalone `cargo-fuzz` / `libfuzzer-sys` targets** (`fuzz_policy_toml`, `fuzz_redact_and_injection`, `fuzz_mcp_framing_and_inspector`, `fuzz_shell_guard`) plus CI-runnable adversarial smoke test.
 - Cross-platform GitHub Actions CI (`.github/workflows/ci.yml`), tag-triggered release workflow (`.github/workflows/release.yml`), and `cargo-dist` (`dist-workspace.toml`) configuration.

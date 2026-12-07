@@ -33,7 +33,7 @@ AI coding agents (Claude Code, Cursor, Codex CLI, Windsurf, and custom MCP hosts
 
 2. **Zero-ReDoS Bidirectional Redactor & Prompt-Injection Guard (`agentwall-redact`)**
    - Built exclusively on finite-automata linear-time matching (`aho-corasick` prefilter + Thompson NFA / lazy DFA `regex` + Luhn PAN checksum + context-aware Shannon entropy) across **14 built-in secret/PII detectors** plus custom rules (`INV-03`).
-   - Replaces matched spans with deterministic, idempotent correlation tokens `[REDACTED:<KIND>:<8-hex-sha256>]` (`INV-04`, with optional local salting via `hash_salt_env`). Oversized segments fail closed (`InputTooLarge` $\rightarrow$ `DENY`) instead of silently forwarding unscanned bytes.
+   - Replaces matched spans with deterministic, idempotent correlation tokens `[REDACTED:<KIND>:<8-hex-sha256>]` (`INV-04`, with optional local salting via `hash_salt_env`). Oversized segments fail closed (`InputTooLarge` → `DENY`) instead of silently forwarding unscanned bytes.
    - Pairs with bounded chunked NFKC normalization, invisible/BiDi Unicode stripping, and deterministic tool-poisoning / indirect prompt-injection heuristics *(documented honestly as defense-in-depth—not a 100% NLP oracle)*.
 
 3. **Cross-Platform `agentwall run` Shell Guard & Honest OS Sandbox (`agentwall-sandbox`)**
@@ -49,10 +49,47 @@ AI coding agents (Claude Code, Cursor, Codex CLI, Windsurf, and custom MCP hosts
 
 ## 30-Second Quickstart
 
-### Install
+### Install Prebuilt Binaries ([GitHub Releases](https://github.com/Pastalikek65/agentwall/releases/tag/v0.1.0))
+
+Prebuilt archives for Linux (`x86_64`, `aarch64`), macOS (`aarch64` Apple Silicon, `x86_64` Intel), and Windows (`x86_64`) are published on [GitHub Releases](https://github.com/Pastalikek65/agentwall/releases) alongside SHA-256 `checksums.txt`:
+
+| Platform | Release Archive |
+| :--- | :--- |
+| **Linux (`x86_64`)** | [`agentwall-v0.1.0-x86_64-unknown-linux-gnu.tar.gz`](https://github.com/Pastalikek65/agentwall/releases/download/v0.1.0/agentwall-v0.1.0-x86_64-unknown-linux-gnu.tar.gz) |
+| **Linux (`aarch64` / ARM64)** | [`agentwall-v0.1.0-aarch64-unknown-linux-gnu.tar.gz`](https://github.com/Pastalikek65/agentwall/releases/download/v0.1.0/agentwall-v0.1.0-aarch64-unknown-linux-gnu.tar.gz) |
+| **macOS (Apple Silicon / `aarch64`)** | [`agentwall-v0.1.0-aarch64-apple-darwin.tar.gz`](https://github.com/Pastalikek65/agentwall/releases/download/v0.1.0/agentwall-v0.1.0-aarch64-apple-darwin.tar.gz) |
+| **macOS (Intel / `x86_64`)** | [`agentwall-v0.1.0-x86_64-apple-darwin.tar.gz`](https://github.com/Pastalikek65/agentwall/releases/download/v0.1.0/agentwall-v0.1.0-x86_64-apple-darwin.tar.gz) |
+| **Windows (`x86_64`)** | [`agentwall-v0.1.0-x86_64-pc-windows-msvc.zip`](https://github.com/Pastalikek65/agentwall/releases/download/v0.1.0/agentwall-v0.1.0-x86_64-pc-windows-msvc.zip) |
+| **SHA-256 Checksums** | [`checksums.txt`](https://github.com/Pastalikek65/agentwall/releases/download/v0.1.0/checksums.txt) |
+
+#### Linux & macOS (Download + Verify SHA-256)
 
 ```bash
-# Install from GitHub (Rust 1.85.0+, Edition 2024)
+# Linux x86_64 (swap target triple for aarch64-unknown-linux-gnu, aarch64-apple-darwin, or x86_64-apple-darwin)
+curl -fsSLO https://github.com/Pastalikek65/agentwall/releases/download/v0.1.0/agentwall-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
+curl -fsSLO https://github.com/Pastalikek65/agentwall/releases/download/v0.1.0/checksums.txt
+
+# Verify SHA-256 checksum (on macOS use: shasum -a 256 -c --ignore-missing checksums.txt)
+sha256sum -c --ignore-missing checksums.txt
+
+tar -xzf agentwall-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
+install -m 0755 agentwall-v0.1.0-x86_64-unknown-linux-gnu/agentwall ~/.local/bin/agentwall
+```
+
+#### Windows PowerShell (Download + Verify SHA-256)
+
+```powershell
+Invoke-WebRequest -Uri "https://github.com/Pastalikek65/agentwall/releases/download/v0.1.0/agentwall-v0.1.0-x86_64-pc-windows-msvc.zip" -OutFile "agentwall-v0.1.0-x86_64-pc-windows-msvc.zip"
+Invoke-WebRequest -Uri "https://github.com/Pastalikek65/agentwall/releases/download/v0.1.0/checksums.txt" -OutFile "checksums.txt"
+Get-FileHash .\agentwall-v0.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+Select-String -Path .\checksums.txt -Pattern "x86_64-pc-windows-msvc.zip"
+Expand-Archive -Path .\agentwall-v0.1.0-x86_64-pc-windows-msvc.zip -DestinationPath .\agentwall-release -Force
+```
+
+#### Install from Source (`cargo`, Rust 1.85.0+, Edition 2024)
+
+```bash
+# Install directly from GitHub
 cargo install --git https://github.com/Pastalikek65/agentwall agentwall-cli
 
 # Or build from a local clone
@@ -60,8 +97,6 @@ git clone https://github.com/Pastalikek65/agentwall.git
 cd agentwall
 cargo install --path crates/agentwall-cli
 ```
-
-Prebuilt release archives (`x86_64` / `aarch64` Linux & macOS, `x86_64` Windows) with SHA-256 `checksums.txt` and `cargo-dist` shell / PowerShell / Homebrew installer configuration are defined in [`.github/workflows/release.yml`](.github/workflows/release.yml) and [`dist-workspace.toml`](dist-workspace.toml).
 
 ### 1. Generate a Tailored Policy & Validate It
 
@@ -124,7 +159,7 @@ Measured with Criterion `v0.5.1` (`--warm-up-time 1 --measurement-time 2`, Windo
 | **`agentwall-mcp`** `tools_list_10_tools_sha256_pin_verify_roundtrip` | **`131.63 µs`** | `[130.98 µs, 132.34 µs]` | `29.68 MiB/s` | Canonical JSON + SHA-256 rug-pull check for 10 tools |
 | **`agentwall-redact`** `redact_4kib_clean_code` | **`11.95 µs`** | `[11.875 µs, 12.029 µs]` | `326.80 MiB/s` | All 14 detectors (`11.953 µs` exact) |
 | **`agentwall-redact`** `redact_4kib_mixed_secrets` | **`25.44 µs`** | `[25.240 µs, 25.631 µs]` | `153.53 MiB/s` | Multi-secret redaction + SHA-256 tokens (`25.442 µs` exact) |
-| **`agentwall-redact`** `redact_64kib_clean_code` | **`188.49 µs`** | `[187.00 µs, 189.98 µs]` | `331.58 MiB/s` | **Linear $O(n)$ zero-ReDoS scaling** (`16×` input at `~330 MiB/s`) |
+| **`agentwall-redact`** `redact_64kib_clean_code` | **`188.49 µs`** | `[187.00 µs, 189.98 µs]` | `331.58 MiB/s` | **Linear `O(n)` zero-ReDoS scaling** (`16×` input at `~330 MiB/s`) |
 | **`agentwall-redact`** `injection_4kib_clean_tool_output` | **`12.19 µs`** | `[12.099 µs, 12.288 µs]` | `320.43 MiB/s` | NFKC + heuristic scan (`12.191 µs` exact) |
 | **`agentwall-redact`** `injection_4kib_poisoned_tool_output` | **`23.26 µs`** | `[23.076 µs, 23.434 µs]` | `167.95 MiB/s` | Poisoned tool output flagged (`23.259 µs` exact) |
 | **`agentwall-policy`** `mcp_resource_traversal_deny/100_rules` | **`1.06 µs`** | `[1.0542 µs, 1.0758 µs]` | — | 100+ compiled rules (`1.0646 µs` exact) |
@@ -149,13 +184,31 @@ cargo bench --workspace
 | :--- | :--- | :--- | :--- |
 | **MCP Proxy (Stdio + Streamable HTTP/SSE)** | **Full Support** | **Full Support** | **Full Support** |
 | **Policy Engine, Zero-ReDoS Redactor, Audit Store** | **Full Support** | **Full Support** | **Full Support** |
-| **Interactive TTY Approval (`ratatui`)** | **Full Support** (`/dev/tty`, ANSI-sanitized; headless $\rightarrow$ fail-closed) | **Full Support** (`/dev/tty`, ANSI-sanitized; headless $\rightarrow$ fail-closed) | **Full Support** (`CONIN$`/`CONOUT$`, ANSI-sanitized; headless $\rightarrow$ fail-closed) |
+| **Interactive TTY Approval (`ratatui`)** | **Full Support** (`/dev/tty`, ANSI-sanitized; headless → fail-closed) | **Full Support** (`/dev/tty`, ANSI-sanitized; headless → fail-closed) | **Full Support** (`CONIN$`/`CONOUT$`, ANSI-sanitized; headless → fail-closed) |
 | **Filesystem Isolation** | **`KernelEnforced`** — `bwrap` mount namespaces (`--ro-bind`/`--bind`/`--tmpfs`) + Landlock LSM (`ABI v1+`) | **`KernelEnforced`** *(Apple deprecation caveat)* — Generated Seatbelt SBPL via `/usr/bin/sandbox-exec` (XNU MACF). *Apple formally deprecated the `sandbox-exec` CLI; gated by `acknowledge_apple_deprecation` with fail-closed startup self-probing.* | **`Unsupported`** — *Explicit disclosure: Windows backend does **NOT** provide kernel MAC filesystem isolation comparable to Linux Landlock/`bwrap`. Rely on Shell AST Guard + MCP firewall, run in WSL2/Linux, or set `require_kernel_isolation = true` to fail closed.* |
 | **Network Isolation** | **`KernelEnforced`** — `bwrap --unshare-net` (Landlock-only ABI v4+ restricts TCP only) | **`KernelEnforced`** *(Apple deprecation caveat)* — Seatbelt `(deny network*)` via XNU MACF | **`Unsupported`** — No kernel network namespace isolation in the native Windows backend |
 | **Process-Tree Containment** | **`KernelEnforced`** — PID namespace (`bwrap --unshare-pid --die-with-parent`) / `PR_SET_PDEATHSIG` | **`BestEffortWrapper`** — POSIX process group (`setpgid` / `killpg`) teardown on exit/timeout | **`KernelEnforced`** — Win32 Job Objects (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, active-process & memory limits) |
 | **Environment Scrubbing** | **`KernelEnforced`** *(process-spawn boundary)* — `env_clear()` + allowlist + secret denylist globs | **`KernelEnforced`** *(process-spawn boundary)* — `env_clear()` + allowlist + secret denylist globs | **`BestEffortWrapper`** *(process-spawn boundary)* — `env_clear()` + allowlist + `CreateRestrictedToken` *(without kernel MAC FS isolation, a child can still read credential files on disk)* |
 
 Setting `[sandbox] require_kernel_isolation = true` in `agentwall.toml` fails closed and refuses to execute `agentwall run` on any host where `filesystem_isolation != KernelEnforced`.
+
+---
+
+## How `agentwall` Compares
+
+`agentwall` is designed to be **complementary** to containers and host defenses—not a silver bullet. Here is an honest side-by-side view of what each layer covers and where another tool is the better fit:
+
+| Capability | `agentwall` | Docker / Devcontainers | Built-in Agent Prompts *(Claude Code / Cursor)* | OS-Only Sandboxes *(`bwrap` / `sandbox-exec`)* | Standalone Secret Scanners *(Gitleaks / TruffleHog)* |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **MCP JSON-RPC Inspection & Rug-Pull Pinning (`tools/list` SHA-256)** | **Yes** (Stdio + HTTP/SSE, `0.070 ms`, fail-closed) | No (opaque process/network layer) | Partial (per-tool allowlists; no cross-run schema pinning) | No | No |
+| **Inline Bidirectional Secret Redaction** | **Yes** (14 linear-time detectors, zero-ReDoS, both directions) | No | No | No | Offline / git-hook / CI scanning only |
+| **Cross-Agent Declarative Policy (`agentwall.toml`)** | **Yes** (single strict policy across Claude Code, Cursor, Codex, Windsurf) | Containerfile / compose only | Per-client silos (config differs per agent) | Low-level mount / SBPL flags | Secret rules only |
+| **ANSI-Sanitized Controlling-TTY Approvals** | **Yes** (`/dev/tty` or `CONIN$`/`CONOUT$`, strips CSI/OSC-52/BiDi) | No | Agent-native UI (varies by client) | No | No |
+| **Tamper-Evident Audit Trail (Hash Chain + HMAC Checkpoint)** | **Yes** (pre-redacted SQLite WAL + offline `audit verify`) | Container stdout logs only | Basic session transcripts | No | Scan reports only |
+| **Kernel Filesystem & Network Isolation** | **Linux & macOS** (`bwrap`/Landlock, Seatbelt); **Windows native FS/Net `Unsupported`** | **Strongest** — full Linux container/VM isolation **including on Windows via WSL2/Hyper-V** | Varies (mostly user-space approvals; partial OS sandbox in some clients) | **Strong** on host OS (requires manual flags/profiles per command) | No |
+| **Startup Latency & Runtime Dependencies** | **Single static binary, sub-ms** (zero daemon) | Container daemon + image build / cold start | Built into agent | Native OS binary, millisecond startup | Single binary (offline batch) |
+
+> **Recommendation:** If you need hard kernel filesystem and network isolation on **Windows** (or multi-tenant untrusted code execution), run your agent inside **Docker / a Devcontainer / WSL2**—and layer `agentwall` inside or in front of MCP servers for protocol policy, `tools/list` rug-pull pinning, inline bidirectional secret redaction, and cryptographic audit logging.
 
 ---
 

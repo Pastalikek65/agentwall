@@ -1,4 +1,4 @@
-//! Property-based invariant suites for `agentwall-core` (`PHASE1_PLAN.md` §4.4):
+//! Property-based invariant suites for `agentwall-core` (`THREAT_MODEL.md` §6):
 //!
 //! - `prop_hash_chain_tamper_sensitivity` (`INV-09`)
 //! - `prop_canonical_json_key_order_invariance` (`INV-07`, `INV-09`)
