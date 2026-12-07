@@ -1,0 +1,36 @@
+# cargo-dist workspace configuration (v0.28+)
+#
+# Quick maintainer commands:
+#   dist plan                     # Preview release artifacts and installers
+#   dist build                    # Build local release archives + checksums
+#   dist generate --mode ci       # Regenerate GitHub Release workflow from this config
+#
+# To enable automated Homebrew formula publishing, configure your tap repo below
+# (for example: tap = "<github-owner>/homebrew-tap") and add `publish-jobs = ["homebrew"]`.
+
+[workspace]
+members = ["cargo:."]
+
+[dist]
+# Preferred cargo-dist version for CI and local release builds
+cargo-dist-version = "0.28.0"
+# CI backend for automated release pipelines
+ci = "github"
+# Generated installer artifacts
+installers = ["shell", "powershell", "homebrew"]
+# Target triples packaged into release artifacts
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+]
+# Restrict packaged binaries to the user-facing CLI crate
+packages = ["agentwall-cli"]
+# Checksum algorithm emitted for all release archives
+checksum = "sha256"
+# Plan-only validation on pull requests
+pr-run-mode = "plan"
+# Allow custom edits to `.github/workflows/release.yml` alongside cargo-dist config
+allow-dirty = ["ci"]

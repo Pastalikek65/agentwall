@@ -1,0 +1,149 @@
+# Release workflow for `agentwall` (tag-triggered on `v*`).
+#
+# cargo-dist integration:
+#   This repository ships `dist-workspace.toml` (cargo-dist v0.28+) targeting all
+#   5 release triples with shell, PowerShell, and Homebrew installers.
+#   Maintainers can use this self-contained GitHub Release workflow directly, or
+#   regenerate a full cargo-dist installer workflow at any time with:
+#     dist init       # Interactive setup / tap configuration
+#     dist generate   # Sync `.github/workflows/release.yml` from `dist-workspace.toml`
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            archive: tar.gz
+            cross_linux_arm64: false
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            archive: tar.gz
+            cross_linux_arm64: true
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            archive: tar.gz
+            cross_linux_arm64: false
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            archive: tar.gz
+            cross_linux_arm64: false
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+            cross_linux_arm64: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain for target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Linux ARM64 cross-compilation toolchain
+        if: matrix.cross_linux_arm64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build release binary
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: ${{ matrix.cross_linux_arm64 && 'aarch64-linux-gnu-gcc' || '' }}
+          CC_aarch64_unknown_linux_gnu: ${{ matrix.cross_linux_arm64 && 'aarch64-linux-gnu-gcc' || '' }}
+          AR_aarch64_unknown_linux_gnu: ${{ matrix.cross_linux_arm64 && 'aarch64-linux-gnu-ar' || '' }}
+        run: cargo build --release --locked --package agentwall-cli --bin agentwall --target ${{ matrix.target }}
+
+      - name: Package archive (Unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          set -euo pipefail
+          RAW_TAG="${GITHUB_REF_NAME:-dev}"
+          TAG="${RAW_TAG//\//-}"
+          STAGING="agentwall-${TAG}-${{ matrix.target }}"
+          mkdir -p "${STAGING}"
+          cp "target/${{ matrix.target }}/release/agentwall" "${STAGING}/agentwall"
+          cp README.md LICENSE-MIT LICENSE-APACHE CHANGELOG.md "${STAGING}/"
+          mkdir -p "${STAGING}/examples"
+          cp examples/agentwall.toml "${STAGING}/examples/agentwall.toml"
+          mkdir -p dist
+          tar -czf "dist/${STAGING}.tar.gz" "${STAGING}"
+
+      - name: Package archive (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $RawTag = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "dev" }
+          $Tag = $RawTag -replace '/', '-'
+          $Staging = "agentwall-$Tag-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path "$Staging/examples" | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/agentwall.exe" "$Staging/agentwall.exe"
+          Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE, CHANGELOG.md "$Staging/"
+          Copy-Item "examples/agentwall.toml" "$Staging/examples/agentwall.toml"
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Compress-Archive -Path $Staging -DestinationPath "dist/$Staging.zip" -Force
+
+      - name: Upload target archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum agentwall-* | sort -k2 > checksums.txt
+          cat checksums.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/agentwall-*.tar.gz
+            dist/agentwall-*.zip
+            dist/checksums.txt
