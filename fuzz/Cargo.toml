@@ -1,0 +1,53 @@
+[package]
+name = "agentwall-fuzz"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[lib]
+name = "agentwall_fuzz"
+path = "src/lib.rs"
+
+[dependencies]
+agentwall-core = { path = "../crates/agentwall-core" }
+agentwall-mcp = { path = "../crates/agentwall-mcp" }
+agentwall-policy = { path = "../crates/agentwall-policy" }
+agentwall-redact = { path = "../crates/agentwall-redact" }
+agentwall-sandbox = { path = "../crates/agentwall-sandbox" }
+libfuzzer-sys = "0.4"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["rt", "io-util", "sync", "time"] }
+
+[[bin]]
+name = "fuzz_policy_toml"
+path = "fuzz_targets/fuzz_policy_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_redact_and_injection"
+path = "fuzz_targets/fuzz_redact_and_injection.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_mcp_framing_and_inspector"
+path = "fuzz_targets/fuzz_mcp_framing_and_inspector.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_shell_guard"
+path = "fuzz_targets/fuzz_shell_guard.rs"
+test = false
+doc = false
+bench = false
