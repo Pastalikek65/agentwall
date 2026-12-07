@@ -20,3 +20,11 @@ pub mod error;
 pub mod platform;
 #[forbid(unsafe_code)]
 pub mod shell_guard;
+
+pub use backend::{
+    SandboxBackend, SandboxRunResult, SandboxSpec, expand_path_vars, expand_path_vars_with_home,
+};
+pub use env::{
+    DEFAULT_SECRET_ENV_DENYLIST_GLOBS, EnvScrubConfig, scrub_current_process_env, scrub_environment,
+};
+pub use error::SandboxError;
