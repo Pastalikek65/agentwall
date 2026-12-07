@@ -16,7 +16,12 @@ thiserror.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 proptest.workspace = true
+
+[[bench]]
+name = "policy_eval"
+harness = false
 
 [lints]
 workspace = true

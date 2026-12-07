@@ -18,7 +18,12 @@ thiserror.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 proptest.workspace = true
+
+[[bench]]
+name = "redact_hot_path"
+harness = false
 
 [lints]
 workspace = true

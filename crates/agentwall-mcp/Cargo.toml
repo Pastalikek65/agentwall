@@ -26,7 +26,12 @@ tokio-stream.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 tempfile.workspace = true
+
+[[bench]]
+name = "mcp_proxy_hot_path"
+harness = false
 
 [lints]
 workspace = true

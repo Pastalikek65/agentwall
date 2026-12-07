@@ -103,10 +103,11 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_SystemInformation",
 ] }
 
-# Testing
-proptest = "1"
+# Testing & Benchmarking
 assert_cmd = "2"
+criterion = { version = "0.5", features = ["async_tokio"] }
 predicates = "3"
+proptest = "1"
 tempfile = "3"
 
 [workspace.lints.rust]
