@@ -93,6 +93,16 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
 crossterm = "0.28"
 
+# Phase 4 OS sandbox FFI bindings (scoped strictly to `agentwall-sandbox/src/platform::*::ffi`)
+libc = "0.2"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_SystemInformation",
+] }
+
 # Testing
 proptest = "1"
 assert_cmd = "2"

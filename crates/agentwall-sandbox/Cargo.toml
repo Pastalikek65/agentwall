@@ -9,12 +9,26 @@ license.workspace = true
 [dependencies]
 agentwall-core.workspace = true
 agentwall-policy.workspace = true
+globset.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 # Per docs/ARCHITECTURE.md §2 and ADR-0003: Cargo forbids downgrading a
 # workspace-inherited `unsafe_code = "forbid"` inside member crates.
-# `agentwall-sandbox` configures local lints so Phase 4 OS FFI adapters
-# (Linux Landlock syscalls, Windows Job Object Win32 calls) can live strictly
-# inside audited `platform::*::ffi` submodules under `unsafe_op_in_unsafe_fn = "deny"`.
+# `agentwall-sandbox` enforces `#[forbid(unsafe_code)]` on every pure-Rust
+# module (`error`, `env`, `backend`, `shell_guard`) in `src/lib.rs` and
+# restricts `unsafe` strictly to audited `platform::*::ffi` submodules under
+# `unsafe_op_in_unsafe_fn = "deny"` with mandatory `// SAFETY:` proofs.
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 rust_2018_idioms = { level = "warn", priority = -1 }

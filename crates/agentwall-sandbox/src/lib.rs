@@ -1,15 +1,22 @@
 #![deny(unsafe_op_in_unsafe_fn)]
+#![warn(missing_docs)]
 
-//! Pre-execution shell AST command guard and cross-platform OS sandbox backends
-//! (`bwrap`/Landlock on Linux, Seatbelt on macOS, Job Objects on Windows).
+//! Pre-execution shell AST command guard and honest cross-platform OS sandbox backends
+//! (`bwrap`/Landlock on Linux, Seatbelt on macOS, Job Objects on Windows; `ADR-0003`, `INV-11`).
 //!
-//! # `unsafe` Policy (ADR-0003 / `INV-12`)
+//! # `unsafe` Policy (`INV-12`)
 //!
-//! This crate intentionally does **not** inherit workspace-level
-//! `unsafe_code = "forbid"` so that Phase 4 OS FFI adapters (Linux Landlock
-//! syscalls and Windows Job Object Win32 calls) can reside in tightly scoped
-//! `platform::*::ffi` submodules under `#![deny(unsafe_op_in_unsafe_fn)]` and
-//! mandatory `// SAFETY:` invariant proofs.
-//!
-//! Phase 1 workspace skeleton: contains zero `unsafe` code. Full `ShellGuard`
-//! and `SandboxBackend` implementations land in Phase 4.
+//! Every pure-Rust module ([`error`], [`env`], [`backend`], [`shell_guard`]) enforces
+//! `#[forbid(unsafe_code)]` at compile time. `unsafe` is permitted **solely** inside isolated
+//! `platform::*::ffi` OS adapter submodules under `#![deny(unsafe_op_in_unsafe_fn)]` and
+//! mandatory `// SAFETY:` proofs.
+
+#[forbid(unsafe_code)]
+pub mod backend;
+#[forbid(unsafe_code)]
+pub mod env;
+#[forbid(unsafe_code)]
+pub mod error;
+pub mod platform;
+#[forbid(unsafe_code)]
+pub mod shell_guard;
