@@ -27,7 +27,10 @@ url.workspace = true
 
 [dev-dependencies]
 assert_cmd.workspace = true
+axum.workspace = true
+http.workspace = true
 predicates.workspace = true
+reqwest.workspace = true
 tempfile.workspace = true
 
 [lints]

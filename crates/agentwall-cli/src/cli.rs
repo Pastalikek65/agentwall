@@ -20,13 +20,54 @@ pub struct Cli {
     pub command: Commands,
 }
 
-/// Supported Phase 1 subcommands.
+/// Supported CLI subcommands.
 #[derive(Debug, Subcommand)]
 pub enum Commands {
+    /// Run the transparent MCP JSON-RPC 2.0 security proxy (Stdio or Streamable HTTP/SSE).
+    Mcp(McpArgs),
     /// Validate and inspect declarative `agentwall.toml` policy files.
     Policy(PolicyArgs),
     /// Dry-run zero-ReDoS secret/PII redaction and optional prompt-injection analysis.
     Redact(RedactArgs),
+}
+
+/// Arguments for `agentwall mcp` (Stdio mode or Streamable HTTP / legacy SSE reverse-proxy mode).
+#[derive(Debug, Args)]
+pub struct McpArgs {
+    /// Path to `agentwall.toml` policy file (defaults to `./agentwall.toml` when present;
+    /// fails closed if neither is available).
+    #[arg(long, value_name = "PATH")]
+    pub config: Option<PathBuf>,
+
+    /// Logical MCP server identifier used for policy rules, tool-pin namespaces, and audit logs.
+    #[arg(long, value_name = "NAME")]
+    pub server: Option<String>,
+
+    /// Optional override path for the `tools/list` SHA-256 schema pin lockfile (`tool-pins.json`).
+    #[arg(long, value_name = "PATH")]
+    pub pins: Option<PathBuf>,
+
+    /// Run in Streamable HTTP / legacy SSE proxy mode. Optionally accepts `<listen_addr>`
+    /// (for example `127.0.0.1:8787` or `127.0.0.1:0`) overriding `[mcp.http].bind_address`.
+    #[arg(
+        long,
+        value_name = "LISTEN_ADDR",
+        num_args = 0..=1,
+        default_missing_value = ""
+    )]
+    pub http: Option<String>,
+
+    /// Upstream MCP HTTP/HTTPS server URL (required when `--http` is set).
+    #[arg(long, value_name = "URL")]
+    pub upstream: Option<String>,
+
+    /// Upstream MCP server command and arguments for Stdio mode (passed after `--`).
+    #[arg(
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        value_name = "SERVER_CMD"
+    )]
+    pub command: Vec<String>,
 }
 
 /// Arguments for `agentwall policy`.
