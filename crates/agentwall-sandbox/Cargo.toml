@@ -1,0 +1,37 @@
+[package]
+name = "agentwall-sandbox"
+description = "Shell AST command guard and honest cross-platform OS sandbox backends"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+agentwall-core.workspace = true
+agentwall-policy.workspace = true
+
+# Per docs/ARCHITECTURE.md §2 and ADR-0003: Cargo forbids downgrading a
+# workspace-inherited `unsafe_code = "forbid"` inside member crates.
+# `agentwall-sandbox` configures local lints so Phase 4 OS FFI adapters
+# (Linux Landlock syscalls, Windows Job Object Win32 calls) can live strictly
+# inside audited `platform::*::ffi` submodules under `unsafe_op_in_unsafe_fn = "deny"`.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+struct_excessive_bools = "allow"
+too_many_lines = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+similar_names = "allow"

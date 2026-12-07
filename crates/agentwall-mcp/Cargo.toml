@@ -1,0 +1,15 @@
+[package]
+name = "agentwall-mcp"
+description = "Transparent byte-exact Stdio and Streamable HTTP/SSE MCP security proxy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+agentwall-core.workspace = true
+agentwall-policy.workspace = true
+agentwall-redact.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,71 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/agentwall-core",
+    "crates/agentwall-policy",
+    "crates/agentwall-redact",
+    "crates/agentwall-mcp",
+    "crates/agentwall-sandbox",
+    "crates/agentwall-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85.0"
+license = "Apache-2.0 OR MIT"
+
+[workspace.dependencies]
+# Internal workspace crates
+agentwall-core = { path = "crates/agentwall-core", version = "0.1.0" }
+agentwall-policy = { path = "crates/agentwall-policy", version = "0.1.0" }
+agentwall-redact = { path = "crates/agentwall-redact", version = "0.1.0" }
+agentwall-mcp = { path = "crates/agentwall-mcp", version = "0.1.0" }
+agentwall-sandbox = { path = "crates/agentwall-sandbox", version = "0.1.0" }
+
+# Serialization & config
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+# Cryptography & encoding
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+
+# Linear-time matching & Unicode normalization
+regex = "1"
+globset = "0.4"
+aho-corasick = "1"
+unicode-normalization = "0.1"
+
+# CLI & errors
+clap = { version = "4", features = ["derive"] }
+thiserror = "2"
+
+# Testing
+proptest = "1"
+assert_cmd = "2"
+predicates = "3"
+tempfile = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+struct_excessive_bools = "allow"
+too_many_lines = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+similar_names = "allow"

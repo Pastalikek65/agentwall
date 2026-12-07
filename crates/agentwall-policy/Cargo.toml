@@ -1,0 +1,22 @@
+[package]
+name = "agentwall-policy"
+description = "Declarative agentwall.toml v1 policy loader, validator, linear-time compiler, and fail-closed engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+agentwall-core.workspace = true
+globset.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

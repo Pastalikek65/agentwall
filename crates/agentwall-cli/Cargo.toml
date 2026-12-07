@@ -1,0 +1,30 @@
+[package]
+name = "agentwall-cli"
+description = "CLI entrypoint, interactive approval TUI, and tamper-evident audit store for agentwall"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "agentwall"
+path = "src/main.rs"
+
+[dependencies]
+agentwall-core.workspace = true
+agentwall-mcp.workspace = true
+agentwall-policy.workspace = true
+agentwall-redact.workspace = true
+agentwall-sandbox.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+predicates.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
