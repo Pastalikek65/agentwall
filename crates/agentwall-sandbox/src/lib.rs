@@ -28,3 +28,15 @@ pub use env::{
     DEFAULT_SECRET_ENV_DENYLIST_GLOBS, EnvScrubConfig, scrub_current_process_env, scrub_environment,
 };
 pub use error::SandboxError;
+pub use platform::{
+    LandlockRulePlan, LinuxBackend, LinuxBwrapBackend, LinuxLandlockBackend, MacOsSeatbeltBackend,
+    NoopBackend, WINDOWS_NO_KERNEL_FS_ISOLATION_WARNING, WindowsJobBackend, build_bwrap_args,
+    build_landlock_rule_plan, build_windows_command_line, build_windows_env_block,
+    bwrap_capabilities, escape_sbpl_string, generate_seatbelt_profile, host_capabilities,
+    landlock_capabilities, quote_windows_arg, seatbelt_capabilities, select_host_backend,
+    windows_job_capabilities,
+};
+pub use shell_guard::{
+    MAX_NESTING_DEPTH, ParsedCommand, SMUGGLING_RULE_ID, ShellAst, ShellGuard, ShellGuardOutcome,
+    SmugglingFinding, SmugglingKind,
+};
