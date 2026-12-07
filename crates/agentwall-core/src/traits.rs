@@ -44,6 +44,8 @@ pub enum ApprovalOutcome {
     ApprovedOnce,
     /// Operator approved matching calls for the current in-memory process session.
     ApprovedSession,
+    /// Operator approved this single call only after mandatory payload redaction.
+    ApprovedWithRedaction,
     /// Operator explicitly rejected the action.
     #[default]
     Denied,
@@ -56,7 +58,15 @@ pub enum ApprovalOutcome {
 impl ApprovalOutcome {
     /// Returns `true` if the action may proceed.
     pub const fn is_approved(self) -> bool {
-        matches!(self, Self::ApprovedOnce | Self::ApprovedSession)
+        matches!(
+            self,
+            Self::ApprovedOnce | Self::ApprovedSession | Self::ApprovedWithRedaction
+        )
+    }
+
+    /// Returns `true` if the operator explicitly required payload redaction upon approval.
+    pub const fn requires_redaction(self) -> bool {
+        matches!(self, Self::ApprovedWithRedaction)
     }
 }
 
@@ -163,9 +173,20 @@ mod tests {
         assert_eq!(outcome, ApprovalOutcome::HeadlessDenied);
         assert!(!outcome.is_approved());
         assert!(ApprovalOutcome::ApprovedOnce.is_approved());
+        assert!(!ApprovalOutcome::ApprovedOnce.requires_redaction());
         assert!(ApprovalOutcome::ApprovedSession.is_approved());
+        assert!(!ApprovalOutcome::ApprovedSession.requires_redaction());
+        assert!(ApprovalOutcome::ApprovedWithRedaction.is_approved());
+        assert!(ApprovalOutcome::ApprovedWithRedaction.requires_redaction());
         assert!(!ApprovalOutcome::Denied.is_approved());
         assert!(!ApprovalOutcome::TimedOut.is_approved());
+
+        let encoded = serde_json::to_string(&ApprovalOutcome::ApprovedWithRedaction)
+            .expect("serialize approved_with_redaction");
+        assert_eq!(encoded, "\"approved_with_redaction\"");
+        let decoded: ApprovalOutcome =
+            serde_json::from_str(&encoded).expect("deserialize approved_with_redaction");
+        assert_eq!(decoded, ApprovalOutcome::ApprovedWithRedaction);
 
         let mem_sink = Arc::new(MemoryAuditSink::default());
         let sink: Arc<dyn AuditSink> = mem_sink.clone();

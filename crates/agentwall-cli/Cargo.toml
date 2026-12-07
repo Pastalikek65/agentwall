@@ -16,10 +16,14 @@ agentwall-mcp.workspace = true
 agentwall-policy.workspace = true
 agentwall-redact.workspace = true
 agentwall-sandbox.workspace = true
+bytes.workspace = true
 clap.workspace = true
+futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 assert_cmd.workspace = true
