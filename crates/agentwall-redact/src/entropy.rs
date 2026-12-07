@@ -118,10 +118,7 @@ pub fn looks_like_path_or_url(s: &str) -> bool {
             break;
         }
     }
-    if slash_count >= 2 && all_path_chars {
-        return true;
-    }
-    false
+    slash_count >= 2 && all_path_chars
 }
 
 /// Returns `true` if `input[..start]` ends with a plain URL scheme prefix (`http:`, `https:`, etc.).
