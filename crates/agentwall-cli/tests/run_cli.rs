@@ -31,6 +31,11 @@ fn write_run_policy(
 
     let db_escaped = toml_escape_path(&db_path);
     let cp_escaped = toml_escape_path(&cp_path);
+    let read_only_paths = if cfg!(target_os = "macos") {
+        r#"["/usr", "/bin", "/System", "/Library", "/dev", "/private/var/db"]"#
+    } else {
+        r#"["/usr", "/bin", "/lib", "/lib64"]"#
+    };
 
     let toml = format!(
         r#"version = 1
@@ -84,7 +89,7 @@ executables = ["cmd", "set", "env", "printenv"]
 enabled = {sandbox_enabled}
 require_kernel_isolation = {require_kernel_isolation}
 allow_network = false
-read_only_paths = ["/usr", "/bin", "/lib", "/lib64"]
+read_only_paths = {read_only_paths}
 writable_paths = ["."]
 denied_paths = ["~/.ssh", "~/.aws"]
 env_clear = true
