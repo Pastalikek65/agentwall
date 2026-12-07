@@ -6,6 +6,7 @@ use agentwall_redact::InjectionSurface;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::commands::audit::{AuditExportOptions, AuditStatsOptions, AuditVerifyOptions};
+use crate::commands::init::InitOptions;
 
 /// Top-level CLI entrypoint for `agentwall`.
 #[derive(Debug, Parser)]
@@ -27,12 +28,16 @@ pub struct Cli {
 pub enum Commands {
     /// Verify, export, and summarize tamper-evident hash-chained SQLite audit logs.
     Audit(AuditArgs),
+    /// Generate a tailored `agentwall.toml` policy and integration snippet for an AI coding agent.
+    Init(InitOptions),
     /// Run the transparent MCP JSON-RPC 2.0 security proxy (Stdio or Streamable HTTP/SSE).
     Mcp(McpArgs),
     /// Validate and inspect declarative `agentwall.toml` policy files.
     Policy(PolicyArgs),
     /// Dry-run zero-ReDoS secret/PII redaction and optional prompt-injection analysis.
     Redact(RedactArgs),
+    /// Inspect a shell command via `ShellGuard` and execute it inside the host OS sandbox.
+    Run(RunArgs),
 }
 
 /// Arguments for `agentwall audit`.
@@ -171,4 +176,33 @@ pub struct RedactArgs {
     /// Exit with status 2 when any secret finding or flagged injection signal is detected.
     #[arg(long)]
     pub fail_on_findings: bool,
+}
+
+/// Arguments for `agentwall run`.
+#[derive(Debug, Args)]
+pub struct RunArgs {
+    /// Path to `agentwall.toml` policy file (defaults to `./agentwall.toml` when present;
+    /// fails closed if neither is available in execution mode).
+    #[arg(long, value_name = "PATH")]
+    pub config: Option<PathBuf>,
+
+    /// Print honest host OS sandbox capabilities (`CapabilitySet`) and exit without spawning a command.
+    #[arg(long)]
+    pub capabilities: bool,
+
+    /// Emit machine-readable JSON output (used with `--capabilities`).
+    #[arg(long)]
+    pub json: bool,
+
+    /// Override working directory for shell inspection and sandboxed execution.
+    #[arg(long, value_name = "DIR")]
+    pub cwd: Option<PathBuf>,
+
+    /// Command and arguments to inspect and execute inside the OS sandbox (passed after `--`).
+    #[arg(
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        value_name = "CMD"
+    )]
+    pub command: Vec<String>,
 }

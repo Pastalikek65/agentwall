@@ -29,8 +29,10 @@ pub fn run() -> ExitCode {
             AuditCommand::Export(opts) => commands::audit::run_export(opts),
             AuditCommand::Stats(opts) => commands::audit::run_stats(opts),
         },
+        Commands::Init(opts) => commands::init::run_init(opts),
         Commands::Mcp(args) => to_exit_code(commands::mcp::run(args)),
         Commands::Policy(args) => to_exit_code(commands::policy::run(args)),
         Commands::Redact(args) => to_exit_code(commands::redact::run(args)),
+        Commands::Run(args) => to_exit_code(commands::run::run(args)),
     }
 }
