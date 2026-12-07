@@ -78,7 +78,7 @@ I wrote `THREAT_MODEL.md` §5 and `docs/ARCHITECTURE.md` §5 to avoid security t
 2. On macOS, are folks seeing any new `sandbox-exec` restrictions on recent Sequoia point releases, or exploring Endpoint Security / lightweight VM alternatives for CLI tool sandboxing?
 3. What MCP server patterns (especially Streamable HTTP / SSE edge cases or custom auth headers) have bitten you when running proxies in front of Claude Code / Cursor / Codex?
 
-Repo: <REPO_URL> (dual MIT / Apache-2.0, MSRV 1.85.0, Rust Edition 2024, 277 workspace tests + 4 libFuzzer targets).
+Repo: https://github.com/Pastalikek65/agentwall (dual MIT / Apache-2.0, MSRV 1.85.0, Rust Edition 2024, 277 workspace tests + 4 libFuzzer targets).
 ```
 
 ---
@@ -90,7 +90,7 @@ Repo: <REPO_URL> (dual MIT / Apache-2.0, MSRV 1.85.0, Rust Edition 2024, 277 wor
 ```markdown
 I've been building `agentwall`, a single-binary local security firewall for AI coding agents (Claude Code, Cursor, Codex, Windsurf) and MCP (Model Context Protocol) servers, structured as a 6-crate Cargo workspace on **Rust Edition 2024 (MSRV 1.85.0)**, dual-licensed MIT / Apache-2.0.
 
-Repo: <REPO_URL>
+Repo: https://github.com/Pastalikek65/agentwall
 
 ### Workspace Architecture & `unsafe` Posture
 
@@ -147,7 +147,7 @@ I built `agentwall` (open-source, single Rust binary, zero cloud/telemetry) to s
 - Heuristic prompt-injection scanning (`[injection_guard]`) is defense-in-depth, NOT a 100% NLP oracle. Rely on hard `DENY`/`ASK` policy rules, secret redaction, and OS sandboxing as the real boundary.
 - Native OS filesystem/network isolation is kernel-enforced on Linux (`bwrap`/Landlock) and macOS (Seatbelt, Apple deprecation noted), and explicitly `Unsupported` on native Windows (Job Objects enforce process-tree cleanup only; use WSL2/containers on Windows for kernel FS confinement).
 
-Repo & demo: <REPO_URL>
+Repo & demo: https://github.com/Pastalikek65/agentwall
 ```
 
 ### 3B. `r/netsec` Post
@@ -165,7 +165,7 @@ Rather than claiming "AI firewall solves prompt injection", we designed around f
 4. **Redaction-Before-Audit & Local Tail Truncation (`TM-06`, `INV-08`, `INV-09`):** All payloads pass through `agentwall-redact` *before* canonical hashing or SQLite WAL insertion (verified in CI by scanning raw `.db` and `.db-wal` file bytes for sentinel secrets). Domain-separated SHA-256 hash chaining (`"agentwall:audit:v1\0" || seq_be || prev_hash || payload_hash`) catches mutation/deletion/reordering; external `--checkpoint` files signed with out-of-band `HMAC-SHA256` (`AGENTWALL_AUDIT_HMAC_KEY`) address the local tail-truncation blind spot.
 5. **Honest Platform Boundaries (`TM-04`, `INV-11`):** Linux `bwrap`/Landlock (`KernelEnforced`), macOS Seatbelt (`KernelEnforced`, Apple deprecation disclosed & probed), Windows Job Objects (`process_containment = KernelEnforced`, `filesystem_isolation = Unsupported`, `network_isolation = Unsupported`, failing closed if `require_kernel_isolation = true`).
 
-Repo, threat model, 277 tests, and 4 libFuzzer targets: <REPO_URL>
+Repo, threat model, 277 tests, and 4 libFuzzer targets: https://github.com/Pastalikek65/agentwall
 Critiques of the threat model, residual risks, or bypass vectors are very welcome.
 ```
 
@@ -228,7 +228,7 @@ Built as a 6-crate Rust Edition 2024 workspace (MSRV 1.85.0):
 Get started in 30s:
 `agentwall init --preset claude-code`
 
-MIT / Apache-2.0: <REPO_URL>
+MIT / Apache-2.0: https://github.com/Pastalikek65/agentwall
 ```
 
 ---

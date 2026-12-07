@@ -6,7 +6,7 @@
 
 **Local-first, zero-cloud Rust security firewall, declarative policy engine, zero-ReDoS redactor, OS sandbox wrapper, and tamper-evident audit trail for AI coding agents & MCP servers.**
 
-[![CI](https://img.shields.io/badge/CI-Linux%20%7C%20macOS%20%7C%20Windows-2ea043?style=flat-square)](.github/workflows/ci.yml)
+[![CI](https://github.com/Pastalikek65/agentwall/actions/workflows/ci.yml/badge.svg)](https://github.com/Pastalikek65/agentwall/actions/workflows/ci.yml)
 [![License: MIT / Apache-2.0](https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-blue?style=flat-square)](LICENSE-MIT)
 [![MSRV: 1.85.0](https://img.shields.io/badge/MSRV-1.85.0-orange?style=flat-square)](Cargo.toml)
 [![Rust Edition: 2024](https://img.shields.io/badge/Rust%20Edition-2024-dea584?style=flat-square)](Cargo.toml)
@@ -52,7 +52,12 @@ AI coding agents (Claude Code, Cursor, Codex CLI, Windsurf, and custom MCP hosts
 ### Install
 
 ```bash
-# Build from source (Rust 1.85.0+, Edition 2024)
+# Install from GitHub (Rust 1.85.0+, Edition 2024)
+cargo install --git https://github.com/Pastalikek65/agentwall agentwall-cli
+
+# Or build from a local clone
+git clone https://github.com/Pastalikek65/agentwall.git
+cd agentwall
 cargo install --path crates/agentwall-cli
 ```
 

@@ -6,7 +6,7 @@
 #   dist generate --mode ci       # Regenerate GitHub Release workflow from this config
 #
 # To enable automated Homebrew formula publishing, configure your tap repo below
-# (for example: tap = "<github-owner>/homebrew-tap") and add `publish-jobs = ["homebrew"]`.
+# (for example: tap = "Pastalikek65/homebrew-tap") and add `publish-jobs = ["homebrew"]`.
 
 [workspace]
 members = ["cargo:."]

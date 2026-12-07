@@ -14,6 +14,9 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85.0"
 license = "Apache-2.0 OR MIT"
+repository = "https://github.com/Pastalikek65/agentwall"
+homepage = "https://github.com/Pastalikek65/agentwall"
+documentation = "https://github.com/Pastalikek65/agentwall/blob/main/docs/ARCHITECTURE.md"
 
 [workspace.dependencies]
 # Internal workspace crates
