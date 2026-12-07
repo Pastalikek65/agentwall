@@ -114,7 +114,8 @@ mod implementation {
     ///
     /// Rule ordering follows macOS Seatbelt last-match-wins semantics:
     /// 1. `(version 1)` and `(deny default)`
-    /// 2. `(allow process*)`, `(allow sysctl-read)`, `(allow file-read-metadata)`
+    /// 2. `(allow process*)`, `(allow sysctl-read)`, `(allow file-read-metadata)`,
+    ///    `(allow file-map-executable)` (required by macOS `dyld` to map system dylibs)
     /// 3. Allowlisted Mach lookup services from `[sandbox.macos].allow_mach_lookup`
     /// 4. Allowlisted `read_only_paths` (`file-read*`) and `writable_paths` (`file-read* file-write*`)
     /// 5. Explicit `(deny file-read* file-write* (subpath "..."))` for `denied_paths` (placed
@@ -130,6 +131,7 @@ mod implementation {
         profile.push_str("(allow process*)\n");
         profile.push_str("(allow sysctl-read)\n");
         profile.push_str("(allow file-read-metadata)\n");
+        profile.push_str("(allow file-map-executable)\n");
 
         for service in &spec.sandbox_config.macos.allow_mach_lookup {
             if service.trim().is_empty() {
@@ -417,6 +419,7 @@ mod tests {
         assert!(profile.starts_with("(version 1)\n(deny default)\n"));
         assert!(profile.contains("(allow process*)\n"));
         assert!(profile.contains("(allow sysctl-read)\n"));
+        assert!(profile.contains("(allow file-map-executable)\n"));
         assert!(
             profile.contains("(allow mach-lookup (global-name \"com.apple.system.logger\"))\n")
         );
