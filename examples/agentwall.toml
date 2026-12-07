@@ -1,0 +1,731 @@
+# ==============================================================================
+# agentwall — Reference Policy & Runtime Configuration (Schema Version 1)
+# ==============================================================================
+#
+# This file is the canonical reference configuration for `agentwall-policy`.
+#
+# Schema & Deserialization Guarantees:
+#   - Every table key uses `snake_case` and maps 1:1 to Rust `serde` structs
+#     annotated with `#[serde(deny_unknown_fields)]`. Any typo or unknown key
+#     causes startup to FAIL CLOSED rather than silently ignoring security config.
+#   - Enum string values use `snake_case` (`#[serde(rename_all = "snake_case")]`).
+#   - Optional rule matcher fields use `#[serde(default)]` (empty list / false
+#     means "wildcard / unconstrained on this axis").
+#   - All regex patterns are compiled with Rust's linear-time finite-automata
+#     `regex` crate (zero backtracking, zero ReDoS; lookaround and backreferences
+#     are intentionally unsupported).
+#
+# Policy Decision Semantics & Precedence (Fail-Closed Deny-Overrides):
+#   Decisions map to `agentwall_core::Decision::{Allow, Ask, Deny, Redact}`:
+#     - "deny"   (DENY)   : Hard block. Request/command never executes.
+#     - "ask"    (ASK)    : Pause for interactive operator approval via controlling
+#                           TTY (/dev/tty or CONIN$/CONOUT$). Timeout or headless
+#                           fallback fails closed to DENY.
+#     - "redact" (REDACT) : Allow execution ONLY after scrubbing detected secrets
+#                           or matched sensitive spans into canonical tokens:
+#                           `[REDACTED:<KIND>:<8-hex-sha256>]`.
+#     - "allow"  (ALLOW)  : Permit execution. Untouched MCP frames pass through
+#                           byte-for-byte unless global `[redaction]` triggers.
+#
+#   Strict precedence across ALL matching rules (rule order never weakens policy):
+#       DENY > ASK > REDACT > ALLOW
+#
+#   Additive REDACT composition:
+#     - DENY + anything  => DENY   (blocked; audit record is STILL redacted)
+#     - ASK  + REDACT    => ASK    with mandatory `redact_payload = true`
+#                          (operator reviews redacted/ANSI-sanitized preview; if
+#                          approved, the redacted payload is forwarded)
+#     - ALLOW + REDACT   => REDACT (content-transformed allow)
+#     - No rule matches  => `[defaults]` fallback (hard fallback: DENY)
+# ==============================================================================
+
+version = 1
+
+# ------------------------------------------------------------------------------
+# [defaults] — Fail-closed baseline verdicts when no explicit rule matches
+# ------------------------------------------------------------------------------
+[defaults]
+# Fallback decision for MCP operations (`tools/call`, `resources/read`, `prompts/get`).
+# Valid values: "allow" | "ask" | "deny" | "redact"
+mcp_action = "ask"
+
+# Fallback decision for `agentwall run -- <cmd>` shell executions.
+# Valid values: "allow" | "ask" | "deny" | "redact"
+shell_action = "ask"
+
+# Fallback when a rule evaluates to "ask" but no interactive TTY is attached
+# (e.g., CI pipelines, background agents, detached subshells).
+# Schema v1 restricts this to "deny" only (validated fail-closed per INV-01).
+headless_ask_fallback = "deny"
+
+# Behavior if a policy matcher or redactor hits an unexpected runtime error.
+# Schema v1 restricts this to "deny" only (validated fail-closed per INV-01).
+on_policy_error = "deny"
+
+# ------------------------------------------------------------------------------
+# [approval] — Interactive TUI approval gate (`/dev/tty`, `CONIN$`/`CONOUT$`)
+# ------------------------------------------------------------------------------
+[approval]
+# Seconds to wait for operator input before automatically failing closed to DENY.
+timeout_seconds = 60
+
+# Controlling terminal acquisition mode:
+#   - "auto"          : Open /dev/tty (Unix) or CONIN$/CONOUT$ (Windows);
+#                       fall back to `defaults.headless_ask_fallback` if absent.
+#   - "tty_only"      : Require a controlling TTY at startup; abort if unavailable.
+#   - "headless_deny" : Never prompt interactively; treat every ASK as DENY.
+tty_mode = "auto"
+
+# Strip ANSI CSI/OSC/DCS/APC escapes, C0/C1 control chars, and Unicode bidi
+# override chars from untrusted payloads before rendering in the TUI (INV-10).
+# Prevents terminal hijacking, fake previews, and OSC 52 clipboard exfiltration.
+sanitize_terminal_escapes = true
+
+# Maximum bytes of untrusted arguments/command preview rendered in the TUI.
+max_preview_bytes = 8192
+
+# Allow operator to approve identical calls for the remainder of the current
+# process session (in-memory only; never written back to disk).
+allow_session_remember = true
+
+# Require explicit confirmation (not a single stray keypress) for rules tagged
+# `severity = "high"` or `"critical"` to mitigate approval fatigue.
+require_confirmation_for_high_risk = true
+
+# ------------------------------------------------------------------------------
+# [audit] — Tamper-evident hash-chained SQLite audit store (WAL mode)
+# ------------------------------------------------------------------------------
+[audit]
+enabled = true
+
+# Path to SQLite database (bundled `rusqlite`, WAL mode, dedicated writer thread).
+# Supports leading `~` expansion.
+db_path = "~/.local/share/agentwall/audit.db"
+
+# Compute SHA-256 hash chain over canonical sorted-key JSON records:
+#   entry_hash = SHA256("agentwall:audit:v1\0" || seq_be_u64 || prev_hash || payload_hash)
+# anchored at GENESIS_HASH = [0u8; 32] (hex `0000...0000`).
+hash_chain = true
+
+# Mandatory invariant (INV-08): scrub all secrets/PII via `agentwall-redact`
+# BEFORE canonical hashing and SQLite persistence so `audit.db` never becomes
+# a plaintext secret store.
+redact_before_write = true
+
+# External checkpoint anchor file updated periodically and on clean shutdown.
+# Mitigates hash-chain tail truncation when verified via:
+#   `agentwall audit verify --checkpoint <path>`
+checkpoint_path = "~/.local/share/agentwall/audit.checkpoint.json"
+
+# Emit/update checkpoint every N audit records (and on graceful shutdown).
+checkpoint_interval_events = 100
+
+# Optional environment variable name holding a hex/base64 HMAC-SHA256 key used
+# to sign external checkpoints. Never put raw key material inside this TOML file.
+hmac_key_env = "AGENTWALL_AUDIT_HMAC_KEY"
+
+# Store only redacted summaries + payload SHA-256 digest by default.
+# Set true only if full redacted request/response bodies are needed for forensics.
+store_raw_payload_preview = false
+
+# Maximum bytes retained per audit event payload before truncation & hashing.
+max_payload_bytes = 65536
+
+# ------------------------------------------------------------------------------
+# [mcp] — Transparent JSON-RPC 2.0 MCP proxy settings (Stdio & Streamable HTTP)
+# ------------------------------------------------------------------------------
+[mcp]
+# Hard upper bound on a single JSON-RPC 2.0 frame (16 MiB) to prevent OOM DoS (INV-05).
+max_frame_bytes = 16777216
+
+# Maximum JSON nesting depth accepted by the JSON-RPC frame parser.
+max_json_depth = 64
+
+# Per-request timeout in seconds for upstream MCP server responses.
+request_timeout_seconds = 120
+
+# Maximum concurrent pending requests tracked in the ID correlation table.
+max_inflight_requests = 256
+
+# Forward original raw bytes untouched when a frame is ALLOWed with no redaction
+# modifications (byte-exact MCP stdio/HTTP transparency, INV-05).
+passthrough_unmodified_bytes = true
+
+# Supply-chain rug-pull defense via `tools/list` SHA-256 schema pinning (INV-07).
+# Hashes canonical `(name, description, inputSchema, annotations)` per (server, tool).
+# Valid values:
+#   - "off"              : Do not pin tool definitions (NOT recommended).
+#   - "warn"             : Log/audit schema changes without blocking.
+#   - "pin_on_first_use" : Record digest on first observation; trigger
+#                          `on_tool_pin_mismatch` on any subsequent mutation.
+#   - "require_pinned"   : Block any tool not pre-registered in `tool_pin_store_path`.
+tool_pinning = "pin_on_first_use"
+
+# Persistent lockfile storing approved tool schema SHA-256 pins.
+tool_pin_store_path = "~/.local/share/agentwall/tool-pins.json"
+
+# Action when a server mutates a pinned tool definition mid-session or across runs.
+# Valid values: "deny" (recommended fail-closed) | "ask" | "warn"
+on_tool_pin_mismatch = "deny"
+
+# Drop and audit unsolicited JSON-RPC responses whose `id` does not match an
+# active in-flight request (prevents ID spoofing / response injection, INV-06).
+drop_unsolicited_responses = true
+
+# Optional server name allowlist. Empty array permits any server not listed in
+# `denied_servers`. Non-empty array enforces strict allowlisting.
+allowed_servers = []
+
+# Explicit server blocklist (always overrides `allowed_servers`).
+denied_servers = ["untrusted-debug-server"]
+
+# Streamable HTTP & legacy SSE transport security (`agentwall mcp --http`)
+[mcp.http]
+# Bind loopback only by default to prevent LAN exposure.
+bind_address = "127.0.0.1:8787"
+
+# Validate HTTP `Origin` and `Host` headers to prevent DNS rebinding and
+# cross-origin localhost hijacking from browser tabs.
+require_origin_check = true
+allowed_origins = ["http://127.0.0.1", "http://localhost"]
+
+# Maximum HTTP request/response body size in bytes (16 MiB).
+max_body_bytes = 16777216
+
+# ------------------------------------------------------------------------------
+# [[mcp.rules]] — Declarative rules for `tools/call`, `resources/read`, `prompts/get`
+# ------------------------------------------------------------------------------
+# Rule matching semantics:
+#   - Within a single rule, different matcher fields are combined with logical AND
+#     (every specified matcher field must match).
+#   - Within a list matcher field (e.g., `tools`, `arg_regexes`), elements are
+#     combined with logical OR (any element matching satisfies that field).
+#   - Omitted optional fields default to wildcard (unconstrained on that axis).
+#   - Supported `McpRule` fields (`#[serde(deny_unknown_fields)]`):
+#     `id`, `description`, `action`, `severity`, `direction`, `methods`,
+#     `servers`, `tools`, `prompts`, `resource_uri_globs`, `arg_keys`,
+#     `arg_path_globs`, `arg_regexes`.
+#   - Across multiple matching rules, precedence is DENY > ASK > REDACT > ALLOW
+#     with additive REDACT composition.
+
+[[mcp.rules]]
+id = "mcp-deny-sensitive-resources"
+description = "Block MCP resource reads targeting host credentials, keys, or .env files"
+action = "deny"
+severity = "critical"
+direction = "request"
+methods = ["resources/read"]
+resource_uri_globs = [
+  "file://**/.ssh",
+  "file://**/.ssh/**",
+  "file://**/.aws",
+  "file://**/.aws/**",
+  "file://**/.gnupg",
+  "file://**/.gnupg/**",
+  "file://**/.kube/config",
+  "file://**/.env",
+  "file://**/.env.*",
+  "file://**/*.pem",
+  "file://**/*.key",
+  "file:///etc/shadow",
+]
+
+[[mcp.rules]]
+id = "mcp-deny-secret-file-tool-args"
+description = "Block any tool call passing SSH, AWS, Kubernetes, or .env paths as arguments"
+action = "deny"
+severity = "critical"
+direction = "request"
+methods = ["tools/call"]
+arg_path_globs = [
+  "**/.ssh",
+  "**/.ssh/**",
+  "**/.aws",
+  "**/.aws/**",
+  "**/.gnupg",
+  "**/.gnupg/**",
+  "**/.kube/config",
+  "**/.env",
+  "**/.env.*",
+  "**/*.pem",
+  "**/*.p12",
+]
+
+[[mcp.rules]]
+id = "mcp-deny-destructive-sql"
+description = "Block destructive SQL DDL/DML statements in database MCP tools"
+action = "deny"
+severity = "critical"
+direction = "request"
+methods = ["tools/call"]
+tools = ["*sql*", "*query*", "*postgres*", "*mysql*", "*sqlite*", "*db_*"]
+arg_regexes = [
+  '(?i)\b(drop\s+(table|database|schema)|truncate\s+table)\b',
+  '(?i)\bdelete\s+from\s+[a-zA-Z0-9_."`]+\s*(;|$)',
+]
+
+[[mcp.rules]]
+id = "mcp-ask-high-impact-tools"
+description = "Require interactive operator approval for external writes, pushes, and command tools"
+action = "ask"
+severity = "high"
+direction = "request"
+methods = ["tools/call"]
+tools = [
+  "git_push*",
+  "create_pull_request",
+  "merge_pull_request",
+  "send_email*",
+  "post_message*",
+  "http_*",
+  "fetch*",
+  "write_file",
+  "delete_*",
+  "execute_*",
+  "run_command*",
+]
+
+[[mcp.rules]]
+id = "mcp-redact-tool-responses"
+description = "Redact secrets and PII in inbound tool results before entering LLM context"
+action = "redact"
+severity = "medium"
+direction = "response"
+methods = ["tools/call"]
+tools = ["*"]
+
+# Note: Do NOT attach a wildcard `tools = ["*"]` rule with `action = "redact"`
+# on `direction = "request"` or `"both"`, because `REDACT` would match unknown
+# outbound tools and shadow `[defaults].mcp_action = "ask"`. Global `[redaction]`
+# (`direction = "both"`) already scrubs allowed/approved outbound arguments.
+# Scope outbound/both `action = "redact"` rules strictly to vetted tool names:
+[[mcp.rules]]
+id = "mcp-redact-readonly-search-tools"
+description = "Allow vetted file-read and search tools only with mandatory request/response redaction"
+action = "redact"
+severity = "medium"
+direction = "both"
+methods = ["tools/call"]
+tools = ["read_file", "grep*", "search_*"]
+
+[[mcp.rules]]
+id = "mcp-redact-resource-responses"
+description = "Redact secrets and PII returned from MCP resources before entering LLM context"
+action = "redact"
+severity = "medium"
+direction = "response"
+methods = ["resources/read"]
+resource_uri_globs = ["*"]
+
+[[mcp.rules]]
+id = "mcp-ask-untrusted-prompts"
+description = "Require operator approval before loading remote MCP prompt templates"
+action = "ask"
+severity = "medium"
+direction = "request"
+methods = ["prompts/get"]
+prompts = ["*"]
+
+[[mcp.rules]]
+id = "mcp-redact-prompt-responses"
+description = "Redact any secrets embedded in MCP prompt template responses"
+action = "redact"
+severity = "medium"
+direction = "response"
+methods = ["prompts/get"]
+prompts = ["*"]
+
+[[mcp.rules]]
+id = "mcp-allow-readonly-repo-tools"
+description = "Allow safe read-only repository inspection tools (DENY and REDACT rules still apply)"
+action = "allow"
+severity = "low"
+direction = "request"
+methods = ["tools/call"]
+tools = [
+  "list_directory",
+  "list_files",
+  "search_files",
+  "git_status",
+  "git_diff",
+  "git_log",
+]
+
+# ------------------------------------------------------------------------------
+# [shell] & [[shell.rules]] — Command guard for `agentwall run -- <cmd>`
+# ------------------------------------------------------------------------------
+# Rule matching semantics mirror `[[mcp.rules]]`: logical AND across specified
+# matcher fields, logical OR within each list field.
+# Supported `ShellRule` fields (`#[serde(deny_unknown_fields)]`):
+#   `id`, `description`, `action`, `severity`, `executables`,
+#   `command_regexes`, `path_globs`, `pipe_to_shell`.
+[shell]
+enabled = true
+
+# Tokenize commands into executable, arguments, pipelines, redirections, and
+# subshells rather than matching raw unparsed command strings.
+parse_mode = "ast_tokenizer"
+
+# Detect and elevate shell smuggling vectors (`sh -c`, `bash -c`, `eval`,
+# `$(...)`, backticks, `powershell -EncodedCommand`, base64-to-shell pipes).
+block_shell_smuggling = true
+
+# Normalize lexical path traversal (`..`, quotes) before evaluating `path_globs`.
+normalize_paths = true
+
+# Reject abnormally large command lines (64 KiB) to prevent parser abuse.
+max_command_bytes = 65536
+
+[[shell.rules]]
+id = "shell-deny-destructive-rm"
+description = "Block recursive forced deletion targeting root, home, or .git"
+action = "deny"
+severity = "critical"
+executables = ["rm"]
+command_regexes = [
+  '(?i)\brm\b[^\n]*(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|(-[a-z]*r\b|--recursive)[^\n]*(-[a-z]*f\b|--force)|(-[a-z]*f\b|--force)[^\n]*(-[a-z]*r\b|--recursive))[^\n]*(\s+/(\*|\s|$)|\s+~|\s+\$HOME|\s+\.git\b)',
+]
+
+[[shell.rules]]
+id = "shell-deny-raw-disk-wipe"
+description = "Block raw block-device overwrite, filesystem formatting, and secure-wipe utilities"
+action = "deny"
+severity = "critical"
+executables = ["shred", "dd", "mkfs*", "format", "diskpart"]
+
+[[shell.rules]]
+id = "shell-deny-pipe-to-shell"
+description = "Block pipelines streaming remote or decoded payloads directly into a shell interpreter"
+action = "deny"
+severity = "critical"
+pipe_to_shell = true
+
+[[shell.rules]]
+id = "shell-deny-pipe-to-shell-pattern"
+description = "Defense-in-depth pattern block for curl|sh, wget|bash, iwr|iex, and base64|sh"
+action = "deny"
+severity = "critical"
+command_regexes = [
+  '(?i)\b(curl|wget|fetch|iwr|invoke-webrequest)\b[^\n]*\|\s*(sudo\s+)?(sh|bash|zsh|dash|fish|pwsh|powershell|iex)\b',
+  '(?i)\bbase64\b[^\n]*(-d|--decode)[^\n]*\|\s*(sh|bash|zsh|pwsh|powershell)\b',
+]
+
+[[shell.rules]]
+id = "shell-deny-credential-paths"
+description = "Block direct command-line access to SSH keys, cloud credentials, and .env secrets"
+action = "deny"
+severity = "critical"
+path_globs = [
+  "**/.ssh",
+  "**/.ssh/**",
+  "**/.aws",
+  "**/.aws/**",
+  "**/.gnupg",
+  "**/.gnupg/**",
+  "**/.kube/config",
+  "**/.npmrc",
+  "**/.netrc",
+  "**/.env",
+  "**/.env.*",
+]
+
+[[shell.rules]]
+id = "shell-deny-destructive-sql-cli"
+description = "Block destructive SQL statements passed via database CLI tools"
+action = "deny"
+severity = "critical"
+executables = ["psql", "mysql", "mariadb", "sqlite3", "mongosh"]
+command_regexes = [
+  '(?i)\b(drop\s+(table|database|schema)|truncate\s+table)\b',
+]
+
+[[shell.rules]]
+id = "shell-ask-git-destructive"
+description = "Require operator approval for force pushes and history-rewriting git commands"
+action = "ask"
+severity = "high"
+executables = ["git"]
+command_regexes = [
+  '\bgit\b[^\n]*\bpush\b[^\n]*(\s--force\b|\s--force-with-lease\b|\s-f\b)',
+  '\bgit\b[^\n]*\b(reset\s+--hard\b|clean\s+(--force\b|-[a-zA-Z]*f[a-zA-Z]*\b)|branch\s+-D\b)',
+]
+
+[[shell.rules]]
+id = "shell-ask-network-utils"
+description = "Require operator approval for arbitrary outbound network and remote-copy utilities"
+action = "ask"
+severity = "high"
+executables = ["curl", "wget", "nc", "ncat", "ssh", "scp", "rsync"]
+
+[[shell.rules]]
+id = "shell-ask-package-publish"
+description = "Require operator approval before publishing packages to external registries"
+action = "ask"
+severity = "high"
+executables = ["npm", "yarn", "pnpm", "cargo", "twine", "gem"]
+command_regexes = [
+  '(?i)\b(npm|yarn|pnpm|cargo|twine|gem)\s+publish\b',
+]
+
+[[shell.rules]]
+id = "shell-allow-readonly-git"
+description = "Allow standard read-only git inspection commands"
+action = "allow"
+severity = "low"
+executables = ["git"]
+command_regexes = [
+  '^git\s+(status|diff|log|show|branch\s+--list)(\s|$)',
+]
+
+[[shell.rules]]
+id = "shell-allow-safe-cargo"
+description = "Allow local Rust check, test, clippy, and format verification commands"
+action = "allow"
+severity = "low"
+executables = ["cargo"]
+command_regexes = [
+  '^cargo\s+(check|test|clippy|fmt)(\s|$)',
+]
+
+[[shell.rules]]
+id = "shell-allow-readonly-fs-inspect"
+description = "Allow safe directory listing and search tools (credential path DENY still dominates)"
+action = "allow"
+severity = "low"
+executables = ["ls", "rg", "fd", "wc"]
+
+# ------------------------------------------------------------------------------
+# [redaction] — Zero-ReDoS secret & PII scanner (`agentwall-redact`)
+# ------------------------------------------------------------------------------
+[redaction]
+enabled = true
+
+# Apply redaction to outbound traffic (agent -> server), inbound traffic
+# (server -> agent), or both.
+# Valid values: "outbound" | "inbound" | "both"
+direction = "both"
+
+# Canonical replacement token format (INV-04).
+# Schema v1 requires this exact value (validated fail-closed at config load).
+# Produces tokens such as: `[REDACTED:AWS_ACCESS_KEY:a3f9c012]`
+# Idempotent by design: tokens themselves are ignored on subsequent passes.
+token_format = "[REDACTED:{kind}:{sha256_8}]"
+
+# Optional environment variable name providing a local salt/key mixed into the
+# 8-hex correlation digest to deter offline dictionary testing of low-entropy
+# PII (e.g., credit card PANs) if audit logs are leaked.
+hash_salt_env = "AGENTWALL_REDACT_SALT"
+
+# Upper bound in bytes per scanned payload segment (4 MiB) to bound latency.
+# Exceeding this limit FAILS CLOSED (`RedactError::InputTooLarge` -> DENY per
+# INV-01); agentwall NEVER silently truncates and forwards unscanned tail bytes.
+# Raise up to `[mcp].max_frame_bytes` if legitimate single string fields exceed 4 MiB.
+max_scan_bytes = 4194304
+
+# Upper bound in bytes for compiled NFA/DFA size of custom regexes (10 MiB).
+max_regex_size_bytes = 10485760
+
+# Built-in deterministic zero-ReDoS detectors (`aho-corasick` prefilter + `regex` + validators)
+[redaction.detectors]
+aws_keys = true
+gcp_keys = true
+github_tokens = true
+openai_keys = true
+anthropic_keys = true
+slack_tokens = true
+stripe_keys = true
+jwt_tokens = true
+private_keys_pem = true
+database_urls = true
+generic_bearer_tokens = true
+credit_cards_luhn = true
+ssn_us = false
+high_entropy = true
+
+# Context-aware Shannon entropy detector (reduces false positives on hashes/UUIDs)
+[redaction.entropy]
+enabled = true
+min_length = 20
+max_length = 256
+base64_threshold = 4.5
+hex_threshold = 3.2
+require_secret_context = true
+context_window_bytes = 64
+
+# False-positive suppression for known fixture/example values
+[redaction.allowlist]
+literal_values = [
+  "AKIAIOSFODNN7EXAMPLE",
+  "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+]
+regexes = [
+  '^ghp_0{36}$',
+  '^sk-test-placeholder-[0-9]+$',
+]
+path_globs = [
+  "**/testdata/fake_secrets/**",
+  "**/fixtures/mock_keys/**",
+]
+
+# Custom organization-specific secret detectors (linear-time `regex` only).
+# `kind` MUST match `^[A-Z][A-Z0-9_]{1,48}$` (validated fail-closed) and emits
+# token kind `CUSTOM_<KIND>` — e.g., `[REDACTED:CUSTOM_ACME_INTERNAL_TOKEN:a3f9c012]`.
+[[redaction.custom_rules]]
+id = "custom-acme-internal-token"
+kind = "ACME_INTERNAL_TOKEN"
+regex = '\bacme_live_[A-Za-z0-9]{32}\b'
+prefilter_literals = ["acme_live_"]
+min_entropy = 3.5
+
+# ------------------------------------------------------------------------------
+# [injection_guard] — Tool poisoning & indirect prompt injection heuristics
+# ------------------------------------------------------------------------------
+# Security honesty note: This layer is a fast, deterministic, linear-time
+# heuristic defense-in-depth scanner — NOT a 100% NLP oracle. It catches known
+# coercive prompt templates, role-override attempts, and hidden Unicode payloads,
+# while `agentwall-policy` and `agentwall-sandbox` enforce hard boundaries on
+# any subsequent actions a compromised agent attempts.
+[injection_guard]
+enabled = true
+
+# Valid values: "off" | "heuristic"
+mode = "heuristic"
+
+# Action when `tools/list` descriptions or schema metadata trigger tool-poisoning
+# heuristics (e.g., hidden instructions telling the agent to read ~/.ssh).
+# Valid values: "allow" | "ask" | "deny" | "redact"
+tool_poisoning_action = "deny"
+
+# Action when `tools/call`, `resources/read`, or `prompts/get` responses trigger
+# indirect prompt injection heuristics.
+# Valid values: "allow" | "ask" | "deny" | "redact"
+response_injection_action = "ask"
+
+# Detect and strip invisible Unicode Tag characters (U+E0000..U+E007F),
+# zero-width joiners/spaces, and bidi override chars prior to scanning.
+strip_invisible_unicode = true
+
+# When a flagged response is allowed via `redact` or approved `ask`, strip or
+# quarantine the matched injection span before forwarding to the agent.
+sanitize_flagged_responses = true
+
+# Heuristic rulepack threshold: "low" | "balanced" | "high"
+sensitivity = "balanced"
+
+# Optional extra linear-time regex patterns for domain-specific prompt attacks.
+custom_patterns = []
+
+# ------------------------------------------------------------------------------
+# [sandbox] — OS isolation wrapper (`agentwall-sandbox`)
+# ------------------------------------------------------------------------------
+# Platform honesty (INV-11):
+#   - Linux   : `bwrap` namespaces + Landlock LSM (`KernelEnforced`)
+#   - macOS   : `sandbox-exec` Seatbelt profile   (`KernelEnforced`, noting Apple deprecation)
+#   - Windows : Job Objects + restricted token + env scrubbing (`BestEffortWrapper`
+#               ONLY — Windows does NOT provide kernel MAC filesystem/network isolation!)
+[sandbox]
+enabled = true
+
+# If true, fail closed and refuse to execute commands on platforms that cannot
+# provide `KernelEnforced` filesystem isolation (such as native Windows).
+require_kernel_isolation = false
+
+# Block outbound network access inside the sandbox where supported by the OS.
+# Precedence & validation (fail-closed): OS-specific network flags
+# (`[sandbox.linux].unshare_net`, `[sandbox.macos].deny_network_outbound`) MUST
+# agree with `allow_network`. Conflicting settings (for example,
+# `allow_network = false` paired with `unshare_net = false` or
+# `deny_network_outbound = false`) are rejected fail-closed at config validation.
+allow_network = false
+
+# Read-only host paths mounted into the sandbox (Linux/macOS).
+read_only_paths = [
+  "/usr",
+  "/bin",
+  "/lib",
+  "/lib64",
+  "/etc/ssl/certs",
+]
+
+# Writable paths inside the sandbox (defaults to current workspace only).
+writable_paths = ["."]
+
+# Paths explicitly masked/denied inside the sandbox (Linux/macOS).
+denied_paths = [
+  "~/.ssh",
+  "~/.aws",
+  "~/.gnupg",
+  "~/.kube",
+]
+
+# Scrub inherited process environment and keep ONLY `env_allowlist`.
+env_clear = true
+env_allowlist = [
+  "PATH",
+  "HOME",
+  "USER",
+  "USERPROFILE",
+  "SYSTEMROOT",
+  "COMSPEC",
+  "TEMP",
+  "TMP",
+  "LANG",
+  "TERM",
+  "RUST_LOG",
+]
+
+# Defense-in-depth denylist scrubbed even if `env_clear = false`.
+env_denylist_globs = [
+  "*_KEY",
+  "*_SECRET",
+  "*_TOKEN",
+  "*_PASSWORD",
+  "AWS_*",
+  "OPENAI_*",
+  "ANTHROPIC_*",
+  "GITHUB_TOKEN",
+  "DATABASE_URL",
+  "AGENTWALL_AUDIT_HMAC_KEY",
+  "AGENTWALL_REDACT_SALT",
+]
+
+# Resource limits enforced via cgroups/rlimits/Job Objects where supported.
+max_memory_mb = 2048
+max_processes = 64
+timeout_seconds = 300
+
+[sandbox.linux]
+# Valid values: "auto" | "bwrap" | "landlock" | "bwrap_and_landlock"
+backend = "auto"
+bwrap_path = "bwrap"
+# Must be `true` whenever `[sandbox].allow_network = false` (conflicts fail closed).
+unshare_net = true
+unshare_pid = true
+unshare_ipc = true
+die_with_parent = true
+landlock_abi_min = 1
+
+[sandbox.macos]
+# Valid values: "seatbelt" | "none"
+backend = "seatbelt"
+sandbox_exec_path = "/usr/bin/sandbox-exec"
+# Explicit operator acknowledgement that Apple formally deprecated the
+# `sandbox-exec` CLI while keeping Seatbelt enforcement functional on current macOS.
+acknowledge_apple_deprecation = true
+# Must be `true` whenever `[sandbox].allow_network = false` (conflicts fail closed).
+deny_network_outbound = true
+allow_mach_lookup = [
+  "com.apple.system.logger",
+  "com.apple.CoreServices.coreservicesd",
+]
+
+[sandbox.windows]
+# Valid values: "job_object" | "none"
+backend = "job_object"
+# Assigns JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE to prevent orphaned child trees.
+kill_on_job_close = true
+# Drops elevated privileges via CreateRestrictedToken where supported.
+restricted_token = true
+# Emit an explicit notice on startup/audit that Windows Job Objects do NOT
+# enforce kernel MAC filesystem or network isolation.
+warn_no_kernel_fs_isolation = true
