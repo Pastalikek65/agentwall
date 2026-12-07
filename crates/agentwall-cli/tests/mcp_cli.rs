@@ -48,11 +48,27 @@ fn write_test_policy(dir: &TempDir) -> PathBuf {
     let base = fs::read_to_string(example_policy_path()).expect("read example policy");
     let pin_path = dir.path().join("tool-pins.json");
     let pin_escaped = pin_path.display().to_string().replace('\\', "\\\\");
-    let patched = base.replacen(
-        "tool_pin_store_path = \"~/.local/share/agentwall/tool-pins.json\"",
-        &format!("tool_pin_store_path = \"{pin_escaped}\""),
-        1,
-    );
+    let db_path = dir.path().join("audit.db");
+    let db_escaped = db_path.display().to_string().replace('\\', "\\\\");
+    let cp_path = dir.path().join("audit.checkpoint.json");
+    let cp_escaped = cp_path.display().to_string().replace('\\', "\\\\");
+    let patched = base
+        .replacen(
+            "tool_pin_store_path = \"~/.local/share/agentwall/tool-pins.json\"",
+            &format!("tool_pin_store_path = \"{pin_escaped}\""),
+            1,
+        )
+        .replacen(
+            "db_path = \"~/.local/share/agentwall/audit.db\"",
+            &format!("db_path = \"{db_escaped}\""),
+            1,
+        )
+        .replacen(
+            "checkpoint_path = \"~/.local/share/agentwall/audit.checkpoint.json\"",
+            &format!("checkpoint_path = \"{cp_escaped}\""),
+            1,
+        )
+        .replacen("tty_mode = \"auto\"", "tty_mode = \"headless_deny\"", 1);
     let out = dir.path().join("agentwall.toml");
     fs::write(&out, patched).expect("write test policy");
     out

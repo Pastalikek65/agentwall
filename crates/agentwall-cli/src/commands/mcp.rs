@@ -9,14 +9,16 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use agentwall_core::{HeadlessDenyApprovalHandler, normalize_command_name};
+use agentwall_core::{ApprovalHandler, AuditSink, normalize_command_name};
 use agentwall_mcp::{HttpProxy, HttpProxyConfig, McpInspector, ProxyConfig, StdioProxy};
-use agentwall_policy::{CompiledPolicy, PolicyEngine, PolicyError};
+use agentwall_policy::{CompiledPolicy, PolicyEngine, PolicyError, TtyMode};
 use agentwall_redact::{InjectionAnalyzer, InjectionGuardConfig, Redactor, RedactorConfig};
 use url::Url;
 
+use crate::audit::{AuditStoreConfig, SqliteAuditStore};
 use crate::cli::McpArgs;
 use crate::exit_codes::{EXIT_CHECK_FAILED, EXIT_OK, EXIT_RUNTIME_ERROR};
+use crate::tui::{TtyApprovalConfig, TtyApprovalHandler};
 
 /// Default local configuration file name checked when `--config` is omitted.
 const DEFAULT_POLICY_FILENAME: &str = "agentwall.toml";
@@ -67,14 +69,17 @@ pub fn run(args: &McpArgs) -> u8 {
 
     let server_name = resolve_server_name(args.server.as_deref(), &mode);
 
-    let inspector = match build_inspector(Arc::clone(&compiled), &server_name, args.pins.as_deref())
-    {
-        Ok(insp) => Arc::new(insp),
+    let BuiltInspector {
+        inspector,
+        audit_store,
+    } = match build_inspector(Arc::clone(&compiled), &server_name, args.pins.as_deref()) {
+        Ok(built) => built,
         Err((code, msg)) => {
             write_stderr_line(&format!("error: {msg}"));
             return code;
         }
     };
+    let inspector = Arc::new(inspector);
 
     // Validate HTTP proxy config BEFORE constructing the Tokio runtime so bad schemes/configs
     // fail closed immediately with exit code 2.
@@ -91,6 +96,8 @@ pub fn run(args: &McpArgs) -> u8 {
                 Ok(cfg) => cfg,
                 Err(err) => {
                     write_stderr_line(&format!("error: invalid HTTP proxy configuration: {err}"));
+                    drop(inspector);
+                    let _ = shutdown_audit_store(audit_store);
                     return EXIT_CHECK_FAILED;
                 }
             };
@@ -98,6 +105,8 @@ pub fn run(args: &McpArgs) -> u8 {
                 Ok(proxy) => Some((proxy, sanitize_url_origin(upstream_url))),
                 Err(err) => {
                     write_stderr_line(&format!("error: failed to initialize HTTP proxy: {err}"));
+                    drop(inspector);
+                    let _ = shutdown_audit_store(audit_store);
                     return EXIT_RUNTIME_ERROR;
                 }
             }
@@ -112,11 +121,14 @@ pub fn run(args: &McpArgs) -> u8 {
         Ok(rt) => rt,
         Err(err) => {
             write_stderr_line(&format!("error: failed to start async runtime: {err}"));
+            drop(http_proxy);
+            drop(inspector);
+            let _ = shutdown_audit_store(audit_store);
             return EXIT_RUNTIME_ERROR;
         }
     };
 
-    match mode {
+    let exit_code = match mode {
         TransportMode::Stdio { program, args } => {
             let proxy = StdioProxy::new(inspector);
             runtime.block_on(async move {
@@ -133,8 +145,10 @@ pub fn run(args: &McpArgs) -> u8 {
             })
         }
         TransportMode::Http { .. } => {
+            drop(inspector);
             let Some((proxy, sanitized_upstream)) = http_proxy else {
                 write_stderr_line("error: internal HTTP proxy initialization fault");
+                let _ = shutdown_audit_store(audit_store);
                 return EXIT_RUNTIME_ERROR;
             };
             runtime.block_on(async move {
@@ -162,7 +176,14 @@ pub fn run(args: &McpArgs) -> u8 {
                 }
             })
         }
+    };
+
+    if let Err(msg) = shutdown_audit_store(audit_store) {
+        write_stderr_line(&format!("error: {msg}"));
+        return EXIT_RUNTIME_ERROR;
     }
+
+    exit_code
 }
 
 fn parse_transport_mode(args: &McpArgs) -> Result<TransportMode, (u8, String)> {
@@ -289,12 +310,27 @@ fn resolve_server_name(explicit: Option<&str>, mode: &TransportMode) -> String {
     }
 }
 
+struct BuiltInspector {
+    inspector: McpInspector,
+    audit_store: Option<Arc<SqliteAuditStore>>,
+}
+
 fn build_inspector(
     compiled: Arc<CompiledPolicy>,
     server_name: &str,
     pins_override: Option<&Path>,
-) -> Result<McpInspector, (u8, String)> {
+) -> Result<BuiltInspector, (u8, String)> {
     let policy_cfg = compiled.config();
+
+    if policy_cfg.approval.tty_mode == TtyMode::TtyOnly
+        && !TtyApprovalHandler::probe_controlling_tty()
+    {
+        return Err((
+            EXIT_RUNTIME_ERROR,
+            "controlling TTY is unavailable while [approval].tty_mode = \"tty_only\" (fail-closed)"
+                .to_owned(),
+        ));
+    }
 
     let redaction_val = serde_json::to_value(&policy_cfg.redaction).map_err(|err| {
         (
@@ -313,12 +349,12 @@ fn build_inspector(
 
     let salt = resolve_salt(redactor_cfg.hash_salt_env.as_deref())
         .map_err(|msg| (EXIT_RUNTIME_ERROR, msg))?;
-    let redactor = Redactor::with_salt(redactor_cfg, salt).map_err(|err| {
+    let redactor = Arc::new(Redactor::with_salt(redactor_cfg, salt).map_err(|err| {
         (
             EXIT_RUNTIME_ERROR,
             format!("failed to initialize redactor: {err}"),
         )
-    })?;
+    })?);
 
     let injection_val = serde_json::to_value(&policy_cfg.injection_guard).map_err(|err| {
         (
@@ -333,34 +369,76 @@ fn build_inspector(
                 format!("invalid bridged [injection_guard] config: {err}"),
             )
         })?;
-    let injection =
+    let injection = Arc::new(
         InjectionAnalyzer::with_limits(injection_cfg, max_scan_bytes, max_regex_size_bytes)
             .map_err(|err| {
                 (
                     EXIT_RUNTIME_ERROR,
                     format!("failed to initialize injection analyzer: {err}"),
                 )
-            })?;
+            })?,
+    );
+
+    let approval: Arc<dyn ApprovalHandler> = Arc::new(TtyApprovalHandler::new(
+        TtyApprovalConfig::from_policy(policy_cfg),
+        Some(Arc::clone(&redactor)),
+    ));
+
+    let audit_store = if policy_cfg.audit.enabled {
+        let audit_cfg = AuditStoreConfig::from_policy(policy_cfg).map_err(|err| {
+            (
+                EXIT_RUNTIME_ERROR,
+                format!("failed to configure audit store: {err}"),
+            )
+        })?;
+        let store = SqliteAuditStore::open(audit_cfg, Arc::clone(&redactor)).map_err(|err| {
+            (
+                EXIT_RUNTIME_ERROR,
+                format!("failed to open SQLite audit store: {err}"),
+            )
+        })?;
+        Some(Arc::new(store))
+    } else {
+        None
+    };
+
+    let audit_sink: Option<Arc<dyn AuditSink>> = audit_store
+        .as_ref()
+        .map(|s| Arc::clone(s) as Arc<dyn AuditSink>);
 
     let mut proxy_cfg = ProxyConfig::from_policy(policy_cfg, server_name);
     if let Some(pin_path) = pins_override {
         proxy_cfg.pin_file_path = Some(pin_path.to_path_buf());
     }
 
-    McpInspector::new(
+    let inspector = McpInspector::new(
         proxy_cfg,
         Arc::new(PolicyEngine::new(compiled)),
-        Arc::new(redactor),
-        Arc::new(injection),
-        Arc::new(HeadlessDenyApprovalHandler),
-        None,
+        redactor,
+        injection,
+        approval,
+        audit_sink,
     )
     .map_err(|err| {
         (
             EXIT_RUNTIME_ERROR,
             format!("failed to initialize MCP inspector: {err}"),
         )
+    })?;
+
+    Ok(BuiltInspector {
+        inspector,
+        audit_store,
     })
+}
+
+fn shutdown_audit_store(store: Option<Arc<SqliteAuditStore>>) -> Result<(), String> {
+    if let Some(store) = store {
+        let _ = store
+            .flush_and_shutdown()
+            .map_err(|err| format!("failed to flush audit store on shutdown: {err}"))?;
+    }
+    Ok(())
 }
 
 fn resolve_salt(hash_salt_env: Option<&str>) -> Result<Option<Vec<u8>>, String> {

@@ -17,16 +17,20 @@ use std::process::ExitCode;
 
 use clap::Parser as _;
 
-use crate::cli::{Cli, Commands};
+use crate::cli::{AuditCommand, Cli, Commands};
 use crate::exit_codes::to_exit_code;
 
 /// Parses process arguments, dispatches the selected subcommand, and returns a deterministic [`ExitCode`].
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
-    let code = match &cli.command {
-        Commands::Mcp(args) => commands::mcp::run(args),
-        Commands::Policy(args) => commands::policy::run(args),
-        Commands::Redact(args) => commands::redact::run(args),
-    };
-    to_exit_code(code)
+    match &cli.command {
+        Commands::Audit(args) => match &args.command {
+            AuditCommand::Verify(opts) => commands::audit::run_verify(opts),
+            AuditCommand::Export(opts) => commands::audit::run_export(opts),
+            AuditCommand::Stats(opts) => commands::audit::run_stats(opts),
+        },
+        Commands::Mcp(args) => to_exit_code(commands::mcp::run(args)),
+        Commands::Policy(args) => to_exit_code(commands::policy::run(args)),
+        Commands::Redact(args) => to_exit_code(commands::redact::run(args)),
+    }
 }

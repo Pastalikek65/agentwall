@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use agentwall_redact::InjectionSurface;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+use crate::commands::audit::{AuditExportOptions, AuditStatsOptions, AuditVerifyOptions};
+
 /// Top-level CLI entrypoint for `agentwall`.
 #[derive(Debug, Parser)]
 #[command(
@@ -23,12 +25,33 @@ pub struct Cli {
 /// Supported CLI subcommands.
 #[derive(Debug, Subcommand)]
 pub enum Commands {
+    /// Verify, export, and summarize tamper-evident hash-chained SQLite audit logs.
+    Audit(AuditArgs),
     /// Run the transparent MCP JSON-RPC 2.0 security proxy (Stdio or Streamable HTTP/SSE).
     Mcp(McpArgs),
     /// Validate and inspect declarative `agentwall.toml` policy files.
     Policy(PolicyArgs),
     /// Dry-run zero-ReDoS secret/PII redaction and optional prompt-injection analysis.
     Redact(RedactArgs),
+}
+
+/// Arguments for `agentwall audit`.
+#[derive(Debug, Args)]
+pub struct AuditArgs {
+    /// Audit action to execute.
+    #[command(subcommand)]
+    pub command: AuditCommand,
+}
+
+/// Subcommands under `agentwall audit`.
+#[derive(Debug, Subcommand)]
+pub enum AuditCommand {
+    /// Verify SHA-256 hash-chain integrity and optional external checkpoint/HMAC anchor.
+    Verify(AuditVerifyOptions),
+    /// Export filtered audit events to JSON or self-contained escaped HTML.
+    Export(AuditExportOptions),
+    /// Compute summary counts by decision, severity, action, and top tools/commands.
+    Stats(AuditStatsOptions),
 }
 
 /// Arguments for `agentwall mcp` (Stdio mode or Streamable HTTP / legacy SSE reverse-proxy mode).
