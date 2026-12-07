@@ -113,9 +113,9 @@ mod implementation {
     /// Compiled and unit-tested on all operating systems (`ADR-0003`, `INV-11`).
     ///
     /// Rule ordering follows macOS Seatbelt last-match-wins semantics:
-    /// 1. `(version 1)` and `(deny default)`
+    /// 1. `(version 1)`, `(deny default)`, and `(import "system.sb")` (Apple runtime/dyld baseline)
     /// 2. `(allow process*)`, `(allow sysctl-read)`, `(allow file-read-metadata)`,
-    ///    `(allow file-map-executable)` (required by macOS `dyld` to map system dylibs)
+    ///    `(allow file-map-executable)`
     /// 3. Allowlisted Mach lookup services from `[sandbox.macos].allow_mach_lookup`
     /// 4. Allowlisted `read_only_paths` (`file-read*`) and `writable_paths` (`file-read* file-write*`)
     /// 5. Explicit `(deny file-read* file-write* (subpath "..."))` for `denied_paths` (placed
@@ -128,6 +128,7 @@ mod implementation {
         let mut profile = String::new();
         profile.push_str("(version 1)\n");
         profile.push_str("(deny default)\n");
+        profile.push_str("(import \"system.sb\")\n");
         profile.push_str("(allow process*)\n");
         profile.push_str("(allow sysctl-read)\n");
         profile.push_str("(allow file-read-metadata)\n");
@@ -417,6 +418,7 @@ mod tests {
 
         let profile = generate_seatbelt_profile(&spec).expect("profile generates");
         assert!(profile.starts_with("(version 1)\n(deny default)\n"));
+        assert!(profile.contains("(import \"system.sb\")\n"));
         assert!(profile.contains("(allow process*)\n"));
         assert!(profile.contains("(allow sysctl-read)\n"));
         assert!(profile.contains("(allow file-map-executable)\n"));
